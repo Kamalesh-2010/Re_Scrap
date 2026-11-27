@@ -1,0 +1,11 @@
+{
+  "name": "Re_Scrap",
+  "description": "Innovative doorstep scrap pickup app for urban Indian households with live benchmarked rates, tamper-proof Bluetooth smart weighing, and instant UPI payouts.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

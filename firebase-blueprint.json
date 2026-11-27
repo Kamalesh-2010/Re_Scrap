@@ -1,0 +1,158 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile with personal contact details, saved addresses, and green rewards balance",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "defaultUpiId": { "type": "string", "maxLength": 120 },
+        "avatarUrl": { "type": "string", "maxLength": 512 },
+        "joinedDate": { "type": "string", "maxLength": 64 },
+        "notificationsEnabled": { "type": "boolean" },
+        "ecoPoints": { "type": "number" },
+        "totalEarnings": { "type": "number" },
+        "totalWeightSoldKg": { "type": "number" },
+        "savedAddresses": { "type": "array" },
+        "subscriptionPlan": { "type": "string", "enum": ["none", "priority_49", "gold_99"] },
+        "subscriptionActive": { "type": "boolean" },
+        "subscriptionRenewsAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "email", "name"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Doorstep scrap pickup booking with selected items, slot, OTP, and verification status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "city": { "type": "string", "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 320 },
+        "landmark": { "type": "string", "maxLength": 160 },
+        "pincode": { "type": "string", "maxLength": 12 },
+        "pickupDate": { "type": "string", "maxLength": 64 },
+        "slot": { "type": "string", "maxLength": 64 },
+        "estimatedWeightTotal": { "type": "number" },
+        "estimatedPayoutTotal": { "type": "number" },
+        "otp": { "type": "string", "maxLength": 16 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "confirmed",
+            "assigned",
+            "collector_en_route",
+            "weighing",
+            "verified_by_collector",
+            "paid_completed",
+            "cancelled",
+            "rescheduled"
+          ]
+        },
+        "collectorId": { "type": "string", "maxLength": 128 },
+        "collectorVerified": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "frequency": { "type": "string", "maxLength": 32 },
+        "isRecurring": { "type": "boolean" },
+        "societyId": { "type": "string", "maxLength": 128 },
+        "societyName": { "type": "string", "maxLength": 160 },
+        "collectionDay": { "type": "string", "maxLength": 32 },
+        "pickupFeeInr": { "type": "number" },
+        "isWaitlistedForMore": { "type": "boolean" },
+        "partnerPayModel": { "type": "string", "enum": ["per_kg", "per_stop"] },
+        "partnerPayInr": { "type": "number" },
+        "wholesaleRevenueInr": { "type": "number" },
+        "marginInr": { "type": "number" },
+        "marginPercentage": { "type": "number" },
+        "upsellItemsAdded": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "status", "customerName"]
+    },
+    "PriceAlert": {
+      "title": "PriceAlert",
+      "description": "User scrap commodity price threshold alert subscription",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "itemName": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 40 },
+        "subscribedRate": { "type": "number" },
+        "targetRate": { "type": "number" },
+        "direction": { "type": "string", "enum": ["any", "rise_only"] },
+        "thresholdPercentage": { "type": "number" },
+        "city": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["userId", "itemId", "direction"]
+    },
+    "SocietyDrive": {
+      "title": "SocietyDrive",
+      "description": "Scheduled housing society weekend scrap drive and collective kg target",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "societyName": { "type": "string", "maxLength": 160 },
+        "city": { "type": "string", "maxLength": 80 },
+        "targetKg": { "type": "number" },
+        "currentKg": { "type": "number" },
+        "bonusPercent": { "type": "number" },
+        "date": { "type": "string", "maxLength": 64 },
+        "timeWindow": { "type": "string", "maxLength": 64 },
+        "participantsCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["upcoming", "active", "completed"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "title", "societyName", "targetKg", "currentKg", "status"]
+    },
+    "CommunityLeaderboardEntry": {
+      "title": "CommunityLeaderboardEntry",
+      "description": "Public neighborhood or flat recycling ranking record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "society": { "type": "string", "maxLength": 160 },
+        "city": { "type": "string", "maxLength": 80 },
+        "totalKg": { "type": "number" },
+        "points": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "totalKg", "points"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user profiles and green rewards balances isolated per owner UID"
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Doorstep scrap pickup bookings owned by the authenticated resident"
+    },
+    "/price_alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/PriceAlert" },
+      "description": "Price alert subscriptions owned by the authenticated user"
+    },
+    "/society_drives/{driveId}": {
+      "schema": { "$ref": "#/entities/SocietyDrive" },
+      "description": "Community apartment scrap cleanout drives and collective progress"
+    },
+    "/community_leaderboard/{docId}": {
+      "schema": { "$ref": "#/entities/CommunityLeaderboardEntry" },
+      "description": "Public community eco leaderboard entries"
+    }
+  }
+}

@@ -1,0 +1,283 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Master safety catch-all: deny by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'srinikamalesh2010@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Entity validators (match firebase-blueprint.json bounds strictly)
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'name']) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'name', 'email', 'phone', 'defaultUpiId', 'avatarUrl',
+          'joinedDate', 'notificationsEnabled', 'ecoPoints', 'totalEarnings',
+          'totalWeightSoldKg', 'savedAddresses', 'subscriptionPlan',
+          'subscriptionActive', 'subscriptionRenewsAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        (!('defaultUpiId' in data) || (data.defaultUpiId is string && data.defaultUpiId.size() <= 120)) &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 512)) &&
+        (!('joinedDate' in data) || (data.joinedDate is string && data.joinedDate.size() <= 64)) &&
+        (!('notificationsEnabled' in data) || data.notificationsEnabled is bool) &&
+        (!('ecoPoints' in data) || (data.ecoPoints is number && data.ecoPoints >= 0 && data.ecoPoints <= 10000000)) &&
+        (!('totalEarnings' in data) || (data.totalEarnings is number && data.totalEarnings >= 0 && data.totalEarnings <= 10000000)) &&
+        (!('totalWeightSoldKg' in data) || (data.totalWeightSoldKg is number && data.totalWeightSoldKg >= 0 && data.totalWeightSoldKg <= 1000000)) &&
+        (!('savedAddresses' in data) || (data.savedAddresses is list && data.savedAddresses.size() <= 20)) &&
+        (!('subscriptionPlan' in data) || data.subscriptionPlan in ['none', 'priority_49', 'gold_99']) &&
+        (!('subscriptionActive' in data) || data.subscriptionActive is bool) &&
+        (!('subscriptionRenewsAt' in data) || (data.subscriptionRenewsAt is string && data.subscriptionRenewsAt.size() <= 64)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll(['id', 'userId', 'status', 'customerName']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'customerName', 'phone', 'city', 'address', 'landmark',
+          'pincode', 'pickupDate', 'slot', 'selectedItems', 'estimatedWeightTotal',
+          'estimatedPayoutTotal', 'otp', 'status', 'collectorId', 'collectorVerified',
+          'collectorVerificationCode', 'collectorInspectionNotes', 'notes', 'frequency',
+          'isRecurring', 'recurringDay', 'rescheduledCount', 'cancellationReason',
+          'collectorCoordinates', 'destinationCoordinates', 'etaMinutes', 'distanceKm',
+          'societyId', 'societyName', 'collectionDay', 'pickupFeeInr',
+          'isWaitlistedForMore', 'partnerPayModel', 'partnerPayInr',
+          'wholesaleRevenueInr', 'marginInr', 'marginPercentage', 'upsellItemsAdded',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        data.status in [
+          'confirmed', 'assigned', 'collector_en_route', 'weighing',
+          'verified_by_collector', 'paid_completed', 'cancelled', 'rescheduled'
+        ] &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 320)) &&
+        (!('landmark' in data) || (data.landmark is string && data.landmark.size() <= 160)) &&
+        (!('pincode' in data) || (data.pincode is string && data.pincode.size() <= 12)) &&
+        (!('pickupDate' in data) || (data.pickupDate is string && data.pickupDate.size() <= 64)) &&
+        (!('slot' in data) || (data.slot is string && data.slot.size() <= 64)) &&
+        (!('selectedItems' in data) || (data.selectedItems is list && data.selectedItems.size() <= 50)) &&
+        (!('estimatedWeightTotal' in data) || (data.estimatedWeightTotal is number && data.estimatedWeightTotal >= 0 && data.estimatedWeightTotal <= 100000)) &&
+        (!('estimatedPayoutTotal' in data) || (data.estimatedPayoutTotal is number && data.estimatedPayoutTotal >= 0 && data.estimatedPayoutTotal <= 10000000)) &&
+        (!('otp' in data) || (data.otp is string && data.otp.size() <= 16)) &&
+        (!('collectorId' in data) || (data.collectorId is string && data.collectorId.size() <= 128)) &&
+        (!('collectorVerified' in data) || data.collectorVerified is bool) &&
+        (!('collectorVerificationCode' in data) || (data.collectorVerificationCode is string && data.collectorVerificationCode.size() <= 64)) &&
+        (!('collectorInspectionNotes' in data) || (data.collectorInspectionNotes is string && data.collectorInspectionNotes.size() <= 300)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        (!('frequency' in data) || (data.frequency is string && data.frequency.size() <= 32)) &&
+        (!('isRecurring' in data) || data.isRecurring is bool) &&
+        (!('recurringDay' in data) || (data.recurringDay is string && data.recurringDay.size() <= 64)) &&
+        (!('rescheduledCount' in data) || (data.rescheduledCount is number && data.rescheduledCount >= 0 && data.rescheduledCount <= 100)) &&
+        (!('cancellationReason' in data) || (data.cancellationReason is string && data.cancellationReason.size() <= 300)) &&
+        (!('collectorCoordinates' in data) || data.collectorCoordinates is map) &&
+        (!('destinationCoordinates' in data) || data.destinationCoordinates is map) &&
+        (!('etaMinutes' in data) || (data.etaMinutes is number && data.etaMinutes >= 0 && data.etaMinutes <= 1440)) &&
+        (!('distanceKm' in data) || (data.distanceKm is number && data.distanceKm >= 0 && data.distanceKm <= 500)) &&
+        (!('societyId' in data) || (data.societyId is string && data.societyId.size() <= 128)) &&
+        (!('societyName' in data) || (data.societyName is string && data.societyName.size() <= 160)) &&
+        (!('collectionDay' in data) || (data.collectionDay is string && data.collectionDay.size() <= 32)) &&
+        (!('pickupFeeInr' in data) || (data.pickupFeeInr is number && data.pickupFeeInr >= 0 && data.pickupFeeInr <= 5000)) &&
+        (!('isWaitlistedForMore' in data) || data.isWaitlistedForMore is bool) &&
+        (!('partnerPayModel' in data) || data.partnerPayModel in ['per_kg', 'per_stop']) &&
+        (!('partnerPayInr' in data) || (data.partnerPayInr is number && data.partnerPayInr >= 0 && data.partnerPayInr <= 100000)) &&
+        (!('wholesaleRevenueInr' in data) || (data.wholesaleRevenueInr is number && data.wholesaleRevenueInr >= 0 && data.wholesaleRevenueInr <= 10000000)) &&
+        (!('marginInr' in data) || (data.marginInr is number && data.marginInr >= -100000 && data.marginInr <= 10000000)) &&
+        (!('marginPercentage' in data) || (data.marginPercentage is number && data.marginPercentage >= -100 && data.marginPercentage <= 500)) &&
+        (!('upsellItemsAdded' in data) || (data.upsellItemsAdded is list && data.upsellItemsAdded.size() <= 20)) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidPriceAlert(data) {
+      return data.keys().hasAll(['userId', 'itemId', 'direction']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'itemId', 'itemName', 'category', 'subscribedRate',
+          'targetRate', 'direction', 'thresholdPercentage', 'city', 'subscribedAt', 'createdAt'
+        ]) &&
+        data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+        data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 128 &&
+        data.direction in ['any', 'rise_only'] &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('itemName' in data) || (data.itemName is string && data.itemName.size() <= 160)) &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 40)) &&
+        (!('subscribedRate' in data) || (data.subscribedRate is number && data.subscribedRate >= 0 && data.subscribedRate <= 100000)) &&
+        (!('targetRate' in data) || (data.targetRate is number && data.targetRate >= 0 && data.targetRate <= 100000)) &&
+        (!('thresholdPercentage' in data) || (data.thresholdPercentage is number && data.thresholdPercentage >= 0 && data.thresholdPercentage <= 500)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+        (!('subscribedAt' in data) || (data.subscribedAt is string && data.subscribedAt.size() <= 64)) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidSocietyDrive(data) {
+      return data.keys().hasAll(['id', 'title', 'societyName', 'targetKg', 'currentKg', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'societyName', 'city', 'targetKg', 'currentKg', 'bonusPercent',
+          'date', 'timeWindow', 'participantsCount', 'status', 'createdByUid', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.societyName is string && data.societyName.size() >= 2 && data.societyName.size() <= 160 &&
+        data.targetKg is number && data.targetKg > 0 && data.targetKg <= 1000000 &&
+        data.currentKg is number && data.currentKg >= 0 && data.currentKg <= 1000000 &&
+        data.status in ['upcoming', 'active', 'completed'] &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+        (!('bonusPercent' in data) || (data.bonusPercent is number && data.bonusPercent >= 0 && data.bonusPercent <= 100)) &&
+        (!('date' in data) || (data.date is string && data.date.size() <= 64)) &&
+        (!('timeWindow' in data) || (data.timeWindow is string && data.timeWindow.size() <= 64)) &&
+        (!('participantsCount' in data) || (data.participantsCount is number && data.participantsCount >= 0 && data.participantsCount <= 100000)) &&
+        (!('createdByUid' in data) || (data.createdByUid is string && data.createdByUid.size() <= 128)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll(['id', 'name', 'totalKg', 'points']) &&
+        data.keys().hasOnly(['id', 'name', 'society', 'city', 'totalKg', 'points', 'updatedAt']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.totalKg is number && data.totalKg >= 0 && data.totalKg <= 1000000 &&
+        data.points is number && data.points >= 0 && data.points <= 10000000 &&
+        (!('society' in data) || (data.society is string && data.society.size() <= 160)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    // Boot connectivity check document
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+    }
+
+    // Users collection: strict PII isolation (owner or verified admin only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUser(incoming());
+      allow update: if isValidId(userId) && (isOwner(userId) || isAdmin()) && isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'phone', 'defaultUpiId', 'avatarUrl', 'notificationsEnabled',
+            'ecoPoints', 'totalEarnings', 'totalWeightSoldKg', 'savedAddresses', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // Bookings collection: private user bookings + collector portal actions
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(bookingId) && isSignedIn() &&
+        incoming().userId == request.auth.uid &&
+        isValidBooking(incoming());
+      allow update: if isValidId(bookingId) && isSignedIn() &&
+        (existing().userId == request.auth.uid || isAdmin()) &&
+        existing().status != 'paid_completed' &&
+        isValidBooking(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().id == existing().id &&
+        (
+          isAdmin() ||
+          // Owner reschedule / cancel action
+          (
+            existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'pickupDate', 'slot', 'rescheduledCount', 'status', 'cancellationReason', 'updatedAt'
+            ])
+          ) ||
+          // Collector progression & verification action
+          (
+            existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'collectorVerified', 'collectorVerificationCode',
+              'collectorInspectionNotes', 'etaMinutes', 'distanceKm', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(bookingId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Price alerts collection: strict owner scoping
+    match /price_alerts/{alertId} {
+      allow get: if isValidId(alertId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(alertId) && isSignedIn() &&
+        incoming().userId == request.auth.uid &&
+        isValidPriceAlert(incoming());
+      allow update: if isValidId(alertId) && isSignedIn() &&
+        (existing().userId == request.auth.uid || isAdmin()) &&
+        isValidPriceAlert(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'targetRate', 'direction', 'thresholdPercentage', 'subscribedRate', 'city'
+        ]);
+      allow delete: if isValidId(alertId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Society Drives collection: readable community schedule, writable by verified participants/organizers
+    match /society_drives/{driveId} {
+      allow get: if isValidId(driveId);
+      allow list: if true;
+      allow create: if isValidId(driveId) && isSignedIn() &&
+        incoming().createdByUid == request.auth.uid &&
+        isValidSocietyDrive(incoming());
+      allow update: if isValidId(driveId) && isSignedIn() &&
+        isValidSocietyDrive(incoming()) &&
+        existing().status != 'completed' &&
+        (
+          isAdmin() ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['currentKg', 'participantsCount', 'updatedAt'])) ||
+          (existing().createdByUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'date', 'timeWindow', 'targetKg', 'currentKg', 'participantsCount', 'updatedAt'
+          ]))
+        );
+      allow delete: if isValidId(driveId) && isSignedIn() && (existing().createdByUid == request.auth.uid || isAdmin());
+    }
+
+    // Public Community Leaderboard
+    match /community_leaderboard/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId) && isSignedIn() && isValidLeaderboardEntry(incoming());
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+  }
+}
