@@ -33,9 +33,19 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() && (
+        request.auth.token.email == 'shilpiseenu@gmail.com' ||
         request.auth.token.email == 'srinikamalesh2010@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
+    }
+
+    function isPartner() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/partners/$(request.auth.uid));
+    }
+
+    function isPartnerOrAdmin() {
+      return isAdmin() || isPartner();
     }
 
     // Entity validators (match firebase-blueprint.json bounds strictly)
@@ -180,9 +190,52 @@ service cloud.firestore {
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
+    function isValidSociety(data) {
+      return data.keys().hasAll([
+          'name', 'city', 'area', 'pincode', 'weeklyCollectionDay',
+          'monthlySocietyFeeInr', 'participatingHomesCount'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'city', 'cityId', 'area', 'pincode',
+          'weeklyCollectionDay', 'slots', 'isClusterRoute',
+          'monthlySocietyFeeInr', 'sponsorshipPartner',
+          'participatingHomesCount', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+        data.area is string && data.area.size() >= 2 && data.area.size() <= 160 &&
+        data.pincode is string && data.pincode.size() >= 4 && data.pincode.size() <= 12 &&
+        data.weeklyCollectionDay in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] &&
+        data.monthlySocietyFeeInr is number && data.monthlySocietyFeeInr >= 0 && data.monthlySocietyFeeInr <= 500000 &&
+        data.participatingHomesCount is number && data.participatingHomesCount >= 0 && data.participatingHomesCount <= 100000 &&
+        (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128)) &&
+        (!('cityId' in data) || (data.cityId is string && data.cityId.size() >= 1 && data.cityId.size() <= 32)) &&
+        (!('slots' in data) || (data.slots is list && data.slots.size() <= 12 && (data.slots.size() == 0 || data.slots[0] is string))) &&
+        (!('isClusterRoute' in data) || data.isClusterRoute is bool) &&
+        (!('sponsorshipPartner' in data) || (data.sponsorshipPartner is string && data.sponsorshipPartner.size() <= 160)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
     // Boot connectivity check document
     match /test/{docId} {
       allow get: if isValidId(docId) && docId == 'connection';
+    }
+
+    // Role lookup collections: users may read only their own role marker; admins manage roles
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+    }
+
+    match /partners/{partnerId} {
+      allow get: if isValidId(partnerId) && (isOwner(partnerId) || isAdmin());
+    }
+
+    // Societies collection: public read of building pickup schedules, admin-managed writes
+    match /societies/{societyId} {
+      allow get: if isValidId(societyId);
+      allow list: if true;
+      allow create, update: if isValidId(societyId) && isValidSociety(incoming()) && isAdmin();
+      allow delete: if isValidId(societyId) && isAdmin();
     }
 
     // Users collection: strict PII isolation (owner or verified admin only)
@@ -195,23 +248,24 @@ service cloud.firestore {
           isAdmin() ||
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'phone', 'defaultUpiId', 'avatarUrl', 'notificationsEnabled',
-            'ecoPoints', 'totalEarnings', 'totalWeightSoldKg', 'savedAddresses', 'updatedAt'
+            'ecoPoints', 'totalEarnings', 'totalWeightSoldKg', 'savedAddresses',
+            'subscriptionPlan', 'subscriptionActive', 'subscriptionRenewsAt', 'updatedAt'
           ])
         );
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
-    // Bookings collection: private user bookings + collector portal actions
+    // Bookings collection: private user bookings + partner/admin route batching & completion
     match /bookings/{bookingId} {
-      allow get: if isValidId(bookingId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(bookingId) && isSignedIn() && (existing().userId == request.auth.uid || isPartnerOrAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isPartnerOrAdmin());
       allow create: if isValidId(bookingId) && isSignedIn() &&
         incoming().userId == request.auth.uid &&
         isValidBooking(incoming());
       allow update: if isValidId(bookingId) && isSignedIn() &&
-        (existing().userId == request.auth.uid || isAdmin()) &&
-        existing().status != 'paid_completed' &&
         isValidBooking(incoming()) &&
+        (existing().userId == request.auth.uid || isPartnerOrAdmin()) &&
+        (existing().status != 'paid_completed' || isAdmin()) &&
         incoming().userId == existing().userId &&
         incoming().id == existing().id &&
         (
@@ -223,12 +277,15 @@ service cloud.firestore {
               'pickupDate', 'slot', 'rescheduledCount', 'status', 'cancellationReason', 'updatedAt'
             ])
           ) ||
-          // Collector progression & verification action
+          // Partner / collector progression, verification, weighing & partner pay completion
           (
-            existing().userId == request.auth.uid &&
+            (existing().userId == request.auth.uid || isPartner()) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'status', 'collectorVerified', 'collectorVerificationCode',
-              'collectorInspectionNotes', 'etaMinutes', 'distanceKm', 'updatedAt'
+              'collectorInspectionNotes', 'etaMinutes', 'distanceKm',
+              'partnerPayModel', 'partnerPayInr', 'estimatedWeightTotal',
+              'estimatedPayoutTotal', 'pickupFeeInr',
+              'wholesaleRevenueInr', 'marginInr', 'marginPercentage', 'updatedAt'
             ])
           )
         );

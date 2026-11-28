@@ -117,6 +117,49 @@
       },
       "required": ["id", "title", "societyName", "targetKg", "currentKg", "status"]
     },
+    "Society": {
+      "title": "Society",
+      "description": "Apartment society / RWA weekly collection schedule, stewardship fee, and sponsorship details",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "city": { "type": "string", "maxLength": 80 },
+        "cityId": { "type": "string", "maxLength": 32 },
+        "area": { "type": "string", "maxLength": 160 },
+        "pincode": { "type": "string", "maxLength": 12 },
+        "weeklyCollectionDay": {
+          "type": "string",
+          "enum": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        },
+        "slots": { "type": "array" },
+        "isClusterRoute": { "type": "boolean" },
+        "monthlySocietyFeeInr": { "type": "number" },
+        "sponsorshipPartner": { "type": "string", "maxLength": 160 },
+        "participatingHomesCount": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "name",
+        "city",
+        "area",
+        "pincode",
+        "weeklyCollectionDay",
+        "monthlySocietyFeeInr",
+        "participatingHomesCount"
+      ]
+    },
+    "RoleAssignment": {
+      "title": "RoleAssignment",
+      "description": "Server/admin managed role marker for partner or admin access",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["partner", "admin"] },
+        "active": { "type": "boolean" }
+      },
+      "required": ["uid", "role", "active"]
+    },
     "CommunityLeaderboardEntry": {
       "title": "CommunityLeaderboardEntry",
       "description": "Public neighborhood or flat recycling ranking record",
@@ -138,9 +181,13 @@
       "schema": { "$ref": "#/entities/User" },
       "description": "Private user profiles and green rewards balances isolated per owner UID"
     },
+    "/societies/{societyId}": {
+      "schema": { "$ref": "#/entities/Society" },
+      "description": "Apartment societies with weekly collection day, B2B fee, sponsorship partner, and home count"
+    },
     "/bookings/{bookingId}": {
       "schema": { "$ref": "#/entities/Booking" },
-      "description": "Doorstep scrap pickup bookings owned by the authenticated resident"
+      "description": "Doorstep scrap pickup bookings owned by the authenticated resident; readable by partners and admins for route batching"
     },
     "/price_alerts/{alertId}": {
       "schema": { "$ref": "#/entities/PriceAlert" },
@@ -153,6 +200,14 @@
     "/community_leaderboard/{docId}": {
       "schema": { "$ref": "#/entities/CommunityLeaderboardEntry" },
       "description": "Public community eco leaderboard entries"
+    },
+    "/partners/{partnerId}": {
+      "schema": { "$ref": "#/entities/RoleAssignment" },
+      "description": "Verified collector partner role documents granting route-batching read access"
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/RoleAssignment" },
+      "description": "Verified admin role documents granting operational dashboard and society management access"
     }
   }
 }

@@ -13,18 +13,37 @@ import {
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 
 import crypto from "crypto";
+import { ECONOMICS_CONFIG } from "./src/config/economicsConfig";
 
 dotenv.config();
 
-// Phase 2: Cache Gemini Vision results & limit calls per user per day to control AI cost
+// Phase 2: Cache Gemini results & limit calls per user per day to control AI cost.
+// NOTE: This in-memory Map resets whenever the Node server restarts; for multi-instance
+// production durability, swap userDailyCallCounts to a Firestore counter (ai_usage/{uid_YYYY-MM-DD}).
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const visionAnalysisCache = new Map<string, { analysis: any; timestamp: number }>();
 
-const MAX_AI_CALLS_PER_USER_PER_DAY = parseInt(
-  process.env.MAX_AI_CALLS_PER_USER_PER_DAY || "12",
-  10
-);
+const envAiLimit = Number.parseInt(process.env.MAX_AI_CALLS_PER_USER_PER_DAY || "", 10);
+const MAX_AI_CALLS_PER_USER_PER_DAY =
+  Number.isFinite(envAiLimit) && envAiLimit > 0
+    ? envAiLimit
+    : ECONOMICS_CONFIG.maxAiCallsPerUserPerDay;
+
 const userDailyCallCounts = new Map<string, { count: number; dateStr: string }>();
+
+// Allowed high-value item catalog IDs for the dedicated "Anything else?" upsell scanner
+const HIGH_VALUE_UPSELL_CATALOG_IDS = new Set([
+  "metal-copper",
+  "metal-brass",
+  "metal-aluminum",
+  "metal-iron",
+  "ewaste-laptop",
+  "ewaste-mobile",
+  "ewaste-battery",
+  "ewaste-appliances",
+  "paper-books",
+  "clothes-textile",
+]);
 
 function checkAndIncrementUserAiCalls(userKey: string): {
   allowed: boolean;
@@ -47,14 +66,19 @@ function checkAndIncrementUserAiCalls(userKey: string): {
   return { allowed: true, currentCount: record.count, maxLimit: MAX_AI_CALLS_PER_USER_PER_DAY };
 }
 
-// Centralized Gemini model configuration (overridable via GEMINI_MODEL env var)
+// Centralized Gemini model configuration (overridable via GEMINI_MODEL env var).
+// Verified active model IDs per @google/genai skill: gemini-2.5-flash, gemini-4-hydrogen, gemini-3.1-flash-lite.
 const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 const FALLBACK_GEMINI_MODEL = "gemini-4-hydrogen";
+const SECONDARY_FALLBACK_GEMINI_MODEL = "gemini-3.1-flash-lite";
 const GEMINI_CANDIDATE_MODELS: string[] = Array.from(
   new Set(
-    [process.env.GEMINI_MODEL?.trim(), DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL].filter(
-      (m): m is string => Boolean(m && m.length > 0)
-    )
+    [
+      process.env.GEMINI_MODEL?.trim(),
+      DEFAULT_GEMINI_MODEL,
+      FALLBACK_GEMINI_MODEL,
+      SECONDARY_FALLBACK_GEMINI_MODEL,
+    ].filter((m): m is string => Boolean(m && m.length > 0))
   )
 );
 
@@ -166,9 +190,10 @@ const aiPerMinuteLimiter = rateLimit({
   },
 });
 
+// Express-level daily ceiling (allows repeated cached lookups while uncached Gemini calls enforce MAX_AI_CALLS_PER_USER_PER_DAY)
 const aiPerDayLimiter = rateLimit({
   windowMs: 24 * 60 * 60 * 1000,
-  limit: 100,
+  limit: Math.max(MAX_AI_CALLS_PER_USER_PER_DAY * 4, 48),
   standardHeaders: "draft-8",
   legacyHeaders: false,
   keyGenerator: aiKeyGenerator,
@@ -176,7 +201,8 @@ const aiPerDayLimiter = rateLimit({
     return res.status(429).json({
       success: false,
       error: "RATE_LIMIT_DAY",
-      message: "You have reached your daily limit of 100 AI requests. Please try again tomorrow.",
+      maxDailyLimit: MAX_AI_CALLS_PER_USER_PER_DAY,
+      message: `Daily AI limit (${MAX_AI_CALLS_PER_USER_PER_DAY} scans/day) reached. Please try again tomorrow.`,
     });
   },
 });
@@ -224,14 +250,13 @@ async function startServer() {
     });
   });
 
-  // Download complete source archive as standard .zip
-  app.get("/api/download-source", (_req, res) => {
-    const zipPath = path.join(process.cwd(), "public", "rescrap-full-source.zip");
-    if (!fs.existsSync(zipPath)) {
-      return res.status(404).json({ error: "Source archive not found." });
-    }
-    res.setHeader("Content-Type", "application/zip");
-    return res.download(zipPath, "rescrap-full-source.zip");
+  // Public AI quota metadata so the UI always displays the live configured daily scan limit
+  app.get("/api/config/ai-limits", (_req, res) => {
+    res.json({
+      maxAiCallsPerUserPerDay: MAX_AI_CALLS_PER_USER_PER_DAY,
+      cacheTtlHours: Math.round(CACHE_TTL_MS / (60 * 60 * 1000)),
+      persistenceMode: "in-memory",
+    });
   });
 
   // Multimodal Gemini AI Scrap Vision Analysis Route
@@ -293,6 +318,7 @@ async function startServer() {
           cached: true,
           analysis: cached.analysis,
           modelUsed: "cache",
+          maxDailyLimit: MAX_AI_CALLS_PER_USER_PER_DAY,
         });
       }
 
@@ -303,6 +329,7 @@ async function startServer() {
         return res.status(429).json({
           success: false,
           error: "DAILY_AI_QUOTA_EXCEEDED",
+          maxDailyLimit: quota.maxLimit,
           message: `Daily limit of ${quota.maxLimit} AI scans reached for your account. You can still select scrap items manually from the rate card.`,
         });
       }
@@ -460,6 +487,7 @@ Be strictly objective and accurate to the uploaded image.`;
         cached: false,
         analysis: parsedData,
         modelUsed,
+        maxDailyLimit: quota.maxLimit,
         remainingDailyQuota: Math.max(0, quota.maxLimit - quota.currentCount),
       });
     } catch (err) {
@@ -471,6 +499,244 @@ Be strictly objective and accurate to the uploaded image.`;
       });
     }
   });
+
+  // Dedicated "Anything else?" High-Value Household Upsell Scanner Route
+  // Strictly detects e-waste, metals, books, old clothes, and small appliances;
+  // never fabricates or silently returns fallback items if nothing is found or AI fails.
+  app.post(
+    "/api/suggest-high-value-items",
+    ...aiRouteMiddlewares,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { image, cityName } = req.body || {};
+        if (!image || typeof image !== "string") {
+          return res.status(400).json({
+            success: false,
+            error: "INVALID_IMAGE",
+            message: "Please upload a valid JPEG, PNG, or WebP photo.",
+          });
+        }
+
+        const match = image.match(DATA_URL_IMAGE_REGEX);
+        if (!match) {
+          return res.status(400).json({
+            success: false,
+            error: "UNSUPPORTED_IMAGE_FORMAT",
+            message: "Only JPEG, PNG, or WebP base64 data URLs are accepted.",
+          });
+        }
+
+        const mimeType = match[1];
+        const base64Data = match[2].replace(/\s+/g, "");
+        const decodedBytes = Buffer.byteLength(base64Data, "base64");
+        if (decodedBytes <= 0 || decodedBytes > MAX_IMAGE_PAYLOAD_BYTES) {
+          return res.status(413).json({
+            success: false,
+            error: "IMAGE_TOO_LARGE",
+            message: "Photo must be 8 MB or smaller. Please upload a smaller image.",
+          });
+        }
+
+        const ai = getGenAI();
+        if (!ai) {
+          console.error(
+            "[Gemini] /api/suggest-high-value-items called without GEMINI_API_KEY configured."
+          );
+          return res.status(503).json({
+            success: false,
+            error: "SERVICE_UNAVAILABLE",
+            message:
+              "AI photo scanner is temporarily unavailable. No items were added — you can still pick items manually below.",
+          });
+        }
+
+        const safeCity =
+          typeof cityName === "string" && cityName.trim()
+            ? cityName.trim().slice(0, 60)
+            : "Bengaluru";
+
+        // 1. Check 24-hour in-memory cache keyed separately for high-value upsell scans
+        const imageHash = crypto.createHash("sha256").update(base64Data).digest("hex");
+        const cacheKey = `upsell:${safeCity}:${imageHash}`;
+        const cached = visionAnalysisCache.get(cacheKey);
+        if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+          console.log(
+            `[Gemini Cache] Serving cached high-value upsell scan for ${imageHash.slice(0, 10)} in ${safeCity}`
+          );
+          return res.json({
+            success: true,
+            cached: true,
+            ...cached.analysis,
+            modelUsed: "cache",
+            maxDailyLimit: MAX_AI_CALLS_PER_USER_PER_DAY,
+          });
+        }
+
+        // 2. Enforce configurable per-user daily AI quota
+        const userKey = req.uid || req.ip || "anonymous";
+        const quota = checkAndIncrementUserAiCalls(userKey);
+        if (!quota.allowed) {
+          return res.status(429).json({
+            success: false,
+            error: "DAILY_AI_QUOTA_EXCEEDED",
+            maxDailyLimit: quota.maxLimit,
+            message: `Daily AI scan limit reached (${quota.maxLimit} scans/day). You can still add high-value items manually below.`,
+          });
+        }
+
+        const promptText = `You are a truthful Indian household scrap auditor helping residents spot HIGHER-VALUE add-on recyclables in ${safeCity}.
+Inspect this photograph carefully and look ONLY for items in these 5 high-value household categories:
+1. E-waste:
+   - 'ewaste-laptop' (Old laptops, desktop towers, monitors, computer CPUs)
+   - 'ewaste-mobile' (Old smartphones, tablets, feature phones)
+   - 'ewaste-battery' (Inverter, UPS, or vehicle lead-acid batteries)
+2. Metals:
+   - 'metal-copper' (Copper wire, AC copper pipes, motor windings)
+   - 'metal-brass' (Brass utensils, puja lamps, brass valves/fittings)
+   - 'metal-aluminum' (Aluminium vessels, cookers, beverage cans, window frames)
+   - 'metal-iron' (Iron/steel rods, grills, broken racks, cast-iron pans)
+3. Books:
+   - 'paper-books' (Textbooks, notebooks, novels, office paper stacks)
+4. Old clothes:
+   - 'clothes-textile' (Stacks or bags of old cotton clothes, bedsheets, towels, curtains)
+5. Small appliances:
+   - 'ewaste-appliances' (Broken mixer grinders, irons, toasters, kettles, microwaves, fans, chargers/cables)
+
+STRICT ACCURACY RULES:
+- ONLY return items that are clearly visible in the photo.
+- NEVER guess, invent, or default to copper or any other item if it is not actually shown.
+- If the photo shows something unrelated (selfie, pet, empty room, food, scenery) OR only low-value scrap not in the 5 groups above, set "foundHighValueItems": false, "suggestions": [], and explain honestly what you saw in "summary".
+- For every clearly visible matching item, use one of the exact catalog IDs listed above, estimate a realistic household weight in kg (0.5 to 50), and provide a concise 1-sentence reason.`;
+
+        const { text, modelUsed } = await generateWithFallbackModels(
+          "/api/suggest-high-value-items",
+          ai,
+          (modelName) => ({
+            model: modelName,
+            contents: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType,
+                    data: base64Data,
+                  },
+                },
+                {
+                  text: promptText,
+                },
+              ],
+            },
+            config: {
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  foundHighValueItems: {
+                    type: Type.BOOLEAN,
+                    description:
+                      "True ONLY if one or more items from the 5 high-value categories are clearly visible.",
+                  },
+                  summary: {
+                    type: Type.STRING,
+                    description:
+                      "Short honest summary of what was spotted or why no high-value items were detected.",
+                  },
+                  suggestions: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        id: { type: Type.STRING },
+                        name: { type: Type.STRING },
+                        categoryGroup: { type: Type.STRING },
+                        estimatedWeightKg: { type: Type.NUMBER },
+                        confidence: { type: Type.NUMBER },
+                        reason: { type: Type.STRING },
+                      },
+                      required: [
+                        "id",
+                        "name",
+                        "categoryGroup",
+                        "estimatedWeightKg",
+                        "confidence",
+                        "reason",
+                      ],
+                    },
+                  },
+                },
+                required: ["foundHighValueItems", "summary", "suggestions"],
+              },
+            },
+          })
+        );
+
+        const parsed = JSON.parse(text) as {
+          foundHighValueItems?: boolean;
+          summary?: string;
+          suggestions?: Array<{
+            id: string;
+            name: string;
+            categoryGroup: string;
+            estimatedWeightKg: number;
+            confidence: number;
+            reason: string;
+          }>;
+        };
+
+        // Strictly keep only valid catalog IDs and realistic positive weights
+        const validSuggestions = Array.isArray(parsed.suggestions)
+          ? parsed.suggestions
+              .filter(
+                (s) =>
+                  s &&
+                  typeof s.id === "string" &&
+                  HIGH_VALUE_UPSELL_CATALOG_IDS.has(s.id) &&
+                  Number(s.estimatedWeightKg) > 0
+              )
+              .map((s) => ({
+                id: s.id,
+                name: String(s.name || s.id).slice(0, 120),
+                categoryGroup: String(s.categoryGroup || "high-value").slice(0, 40),
+                estimatedWeightKg: Number(
+                  Math.min(50, Math.max(0.5, Number(s.estimatedWeightKg) || 1)).toFixed(1)
+                ),
+                confidence: Math.min(99, Math.max(50, Math.round(Number(s.confidence) || 85))),
+                reason: String(s.reason || "").slice(0, 200),
+              }))
+          : [];
+
+        const normalizedResult = {
+          foundHighValueItems: Boolean(parsed.foundHighValueItems && validSuggestions.length > 0),
+          summary:
+            typeof parsed.summary === "string" && parsed.summary.trim()
+              ? parsed.summary.trim().slice(0, 240)
+              : validSuggestions.length > 0
+              ? `Detected ${validSuggestions.length} high-value recyclable item(s) in your photo.`
+              : "No high-value recyclables (e-waste, metals, books, old clothes, or small appliances) were clearly detected in this photo.",
+          suggestions: validSuggestions,
+        };
+
+        visionAnalysisCache.set(cacheKey, { analysis: normalizedResult, timestamp: Date.now() });
+
+        return res.json({
+          success: true,
+          cached: false,
+          ...normalizedResult,
+          modelUsed,
+          maxDailyLimit: quota.maxLimit,
+          remainingDailyQuota: Math.max(0, quota.maxLimit - quota.currentCount),
+        });
+      } catch (err) {
+        console.error("[Gemini] /api/suggest-high-value-items error:", err);
+        return res.status(500).json({
+          success: false,
+          error: "UPSELL_VISION_FAILED",
+          message:
+            "Could not scan your photo right now. No items were added — you can still pick items manually below.",
+        });
+      }
+    }
+  );
 
   // Multilingual Voice Scrap Assistant Route
   app.post("/api/voice-assistant", ...aiRouteMiddlewares, async (req: AuthenticatedRequest, res) => {
@@ -514,6 +780,33 @@ Be strictly objective and accurate to the uploaded image.`;
           success: false,
           error: "SERVICE_UNAVAILABLE",
           message: "Voice assistant service is temporarily unavailable.",
+        });
+      }
+
+      // Check 24-hour cache first so identical voice queries avoid burning Gemini quota
+      const voiceHash = crypto
+        .createHash("sha256")
+        .update(`${safeCity}|${safeLanguage}|${safeTranscript.toLowerCase()}`)
+        .digest("hex");
+      const voiceCacheKey = `voice:${voiceHash}`;
+      const cachedVoice = visionAnalysisCache.get(voiceCacheKey);
+      if (cachedVoice && Date.now() - cachedVoice.timestamp < CACHE_TTL_MS) {
+        return res.json({
+          success: true,
+          cached: true,
+          result: cachedVoice.analysis,
+          maxDailyLimit: MAX_AI_CALLS_PER_USER_PER_DAY,
+        });
+      }
+
+      const userKey = req.uid || req.ip || "anonymous";
+      const quota = checkAndIncrementUserAiCalls(userKey);
+      if (!quota.allowed) {
+        return res.status(429).json({
+          success: false,
+          error: "DAILY_AI_QUOTA_EXCEEDED",
+          maxDailyLimit: quota.maxLimit,
+          message: `Daily limit of ${quota.maxLimit} AI requests reached for your account. Please try again tomorrow.`,
         });
       }
 
@@ -563,9 +856,15 @@ Write a warm, clear conversational reply in the user's selected language (${safe
         },
       }));
 
+      const parsedVoice = JSON.parse(text);
+      visionAnalysisCache.set(voiceCacheKey, { analysis: parsedVoice, timestamp: Date.now() });
+
       return res.json({
         success: true,
-        result: JSON.parse(text),
+        cached: false,
+        result: parsedVoice,
+        maxDailyLimit: quota.maxLimit,
+        remainingDailyQuota: Math.max(0, quota.maxLimit - quota.currentCount),
       });
     } catch (err) {
       console.error("[Gemini] /api/voice-assistant error:", err);
@@ -612,6 +911,32 @@ Write a warm, clear conversational reply in the user's selected language (${safe
           success: false,
           error: "SERVICE_UNAVAILABLE",
           message: "E-waste diagnostic service is temporarily unavailable.",
+        });
+      }
+
+      const diagHash = crypto
+        .createHash("sha256")
+        .update(`${safeCity}|${safeDevice.toLowerCase()}|${safeBrand}|${safeAge}|${safeCondition}`)
+        .digest("hex");
+      const diagCacheKey = `ewaste:${diagHash}`;
+      const cachedDiag = visionAnalysisCache.get(diagCacheKey);
+      if (cachedDiag && Date.now() - cachedDiag.timestamp < CACHE_TTL_MS) {
+        return res.json({
+          success: true,
+          cached: true,
+          quote: cachedDiag.analysis,
+          maxDailyLimit: MAX_AI_CALLS_PER_USER_PER_DAY,
+        });
+      }
+
+      const userKey = req.uid || req.ip || "anonymous";
+      const quota = checkAndIncrementUserAiCalls(userKey);
+      if (!quota.allowed) {
+        return res.status(429).json({
+          success: false,
+          error: "DAILY_AI_QUOTA_EXCEEDED",
+          maxDailyLimit: quota.maxLimit,
+          message: `Daily limit of ${quota.maxLimit} AI requests reached for your account. Please try again tomorrow.`,
         });
       }
 
@@ -671,9 +996,15 @@ Provide realistic Indian market values in INR:
         },
       }));
 
+      const parsedQuote = JSON.parse(text);
+      visionAnalysisCache.set(diagCacheKey, { analysis: parsedQuote, timestamp: Date.now() });
+
       return res.json({
         success: true,
-        quote: JSON.parse(text),
+        cached: false,
+        quote: parsedQuote,
+        maxDailyLimit: quota.maxLimit,
+        remainingDailyQuota: Math.max(0, quota.maxLimit - quota.currentCount),
       });
     } catch (err) {
       console.error("[Gemini] /api/ewaste-diagnostic error:", err);
