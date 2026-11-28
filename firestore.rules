@@ -336,5 +336,33 @@ service cloud.firestore {
       allow create, update: if isValidId(docId) && isSignedIn() && isValidLeaderboardEntry(incoming());
       allow delete: if isValidId(docId) && isAdmin();
     }
+
+    function isValidMandiRateSnapshot(data) {
+      return data.keys().hasAll([
+          'id', 'city', 'effectiveDate', 'wholesaleRates', 'householdRates', 'sourceMode', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'city', 'effectiveDate', 'wholesaleRates', 'householdRates',
+          'sourceMode', 'verificationSummary', 'sources', 'updatedByEmail', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
+        data.effectiveDate is string && data.effectiveDate.size() >= 4 && data.effectiveDate.size() <= 32 &&
+        data.wholesaleRates is map && data.wholesaleRates.size() >= 1 && data.wholesaleRates.size() <= 30 &&
+        data.householdRates is map && data.householdRates.size() >= 1 && data.householdRates.size() <= 30 &&
+        data.sourceMode in ['manual', 'gemini_verified', 'hybrid'] &&
+        (!('verificationSummary' in data) || (data.verificationSummary is string && data.verificationSummary.size() <= 800)) &&
+        (!('sources' in data) || (data.sources is list && data.sources.size() <= 10)) &&
+        (!('updatedByEmail' in data) || (data.updatedByEmail is string && data.updatedByEmail.size() <= 160)) &&
+        data.updatedAt is string && data.updatedAt.size() >= 4 && data.updatedAt.size() <= 64;
+    }
+
+    // Daily Mandi Rates collection: publicly readable live rates, strictly admin-managed writes
+    match /mandi_rates/{rateId} {
+      allow get: if isValidId(rateId);
+      allow list: if true;
+      allow create, update: if isValidId(rateId) && isValidMandiRateSnapshot(incoming()) && isAdmin();
+      allow delete: if isValidId(rateId) && isAdmin();
+    }
   }
 }

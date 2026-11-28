@@ -67,8 +67,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
       const user = await signInWithGoogle();
       onLoginSuccess(user);
       onClose();
-    } catch {
-      setErrorMessage('Google sign-in was cancelled or blocked. Please allow popups and try again.');
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const msg = err instanceof Error ? err.message : '';
+      if (code === 'auth/popup-closed-by-user' || msg.includes('popup-closed-by-user')) {
+        setErrorMessage('Google sign-in window was closed before completing sign-in. Please try again.');
+      } else if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
+        setErrorMessage('Your browser blocked the sign-in popup. Please allow popups for this site and try again.');
+      } else if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+        setErrorMessage('This site domain is not yet authorized in Firebase Auth settings.');
+      } else if (msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied')) {
+        setErrorMessage('Signed in with Google, but Firestore profile sync was denied by security rules.');
+      } else {
+        setErrorMessage(
+          code
+            ? `Google sign-in failed (${code}). Please try again.`
+            : 'Google sign-in failed. Please allow popups and try again.'
+        );
+      }
     } finally {
       setIsLoading(false);
     }

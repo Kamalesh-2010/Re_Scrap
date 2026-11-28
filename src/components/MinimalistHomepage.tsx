@@ -17,6 +17,7 @@ import {
   ScrapItem,
 } from '../types';
 import { SCRAP_ITEMS } from '../data/mockData';
+import { ECONOMICS_CONFIG } from '../config/economicsConfig';
 import type { AppView } from './Header';
 import { FoldCompareSlider, UnfoldReveal } from './FlagshipMotion';
 import { CountUp, StickyChapterNav } from '../design-system/components';
@@ -50,24 +51,6 @@ interface MinimalistHomepageProps {
   onOpenEwasteDiagnostic: () => void;
   onOpenDropBoxLocator: () => void;
 }
-
-const CITY_MAP_NODES: {
-  id: string;
-  city: string;
-  phase: 'metro' | 'rwa';
-  x: number;
-  y: number;
-  dx: number;
-  dy: number;
-  tag: string;
-}[] = [
-  { id: 'del', city: 'Delhi NCR', phase: 'metro', x: 158, y: 128, dx: 95, dy: -22, tag: '54 EV Pods' },
-  { id: 'mum', city: 'Mumbai', phase: 'metro', x: 112, y: 274, dx: -72, dy: -16, tag: '62 EV Pods' },
-  { id: 'hyd', city: 'Hyderabad', phase: 'rwa', x: 174, y: 294, dx: 92, dy: -14, tag: '36 EV Pods' },
-  { id: 'pun', city: 'Pune', phase: 'rwa', x: 132, y: 292, dx: -75, dy: 28, tag: 'Zero-Waste RWA' },
-  { id: 'blr', city: 'Bengaluru', phase: 'metro', x: 158, y: 368, dx: -78, dy: 14, tag: '48 EV Pods' },
-  { id: 'chn', city: 'Chennai', phase: 'rwa', x: 192, y: 368, dx: 76, dy: 22, tag: '33 EV Pods' },
-];
 
 const CYLINDER_SHOWCASE = [
   {
@@ -326,29 +309,6 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
     },
   ];
 
-  // Section 4: Sticky India Map Scroll Phases
-  const mapRef = useRef<HTMLDivElement>(null);
-  const { scrollYProgress: mapProgress } = useScroll({
-    target: mapRef,
-    offset: ['start start', 'end end'],
-  });
-  const [mapPhase, setMapPhase] = useState<'metro' | 'rwa'>('metro');
-
-  useEffect(() => {
-    return mapProgress.on('change', (v) => {
-      setMapPhase(v >= 0.48 ? 'rwa' : 'metro');
-    });
-  }, [mapProgress]);
-
-  // Section 5: Horizontal Gallery + Rolling Odometer
-  const visionRef = useRef<HTMLDivElement>(null);
-  const { scrollYProgress: visionProgress } = useScroll({
-    target: visionRef,
-    offset: ['start end', 'end start'],
-  });
-  const stripX = useTransform(visionProgress, [0, 1], ['0%', '-24%']);
-  const [odometerRolled, setOdometerRolled] = useState(false);
-
   // Section 6: Spotlight Corner-Bracket Cards
   const [hoveredFeatureId, setHoveredFeatureId] = useState<string | null>(null);
 
@@ -590,10 +550,10 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
 
   return (
     <div className="w-full overflow-x-clip">
-      {/* 1. HERO: 3 COUNT-UP STATS + ONE "BOOK A PICKUP" BUTTON */}
+      {/* 1. FULL-BLEED CINEMATIC HERO WITH AMBER CTA & LIVE STATS */}
       <section
         id="overview"
-        className="relative min-h-[84vh] flex flex-col justify-center items-center px-4 sm:px-6 lg:px-8 pt-24 pb-20 text-white bg-[#1B4332] dark:bg-[#0F1714]"
+        className="relative min-h-[86vh] flex flex-col justify-center items-center px-4 sm:px-6 lg:px-8 pt-24 pb-16 text-white bg-[#1B4332] dark:bg-[#0F1714]"
       >
         {!isLiteMode && (
           <img
@@ -605,286 +565,107 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
         )}
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-b from-[#0F1714]/80 via-[#1B4332]/75 to-[#0F1714]/92"
+          className="absolute inset-0 bg-gradient-to-b from-[#0F1714]/75 via-[#1B4332]/72 to-[#0F1714]/92"
         />
 
-        <div className="relative z-10 max-w-4xl mx-auto text-center space-y-8">
+        <div className="relative z-10 max-w-5xl mx-auto text-center space-y-6">
           <button
             type="button"
             onClick={onOpenCityModal}
-            className="min-h-[44px] px-4 inline-flex items-center gap-2 text-sm font-medium text-white/90 hover:text-white transition-colors cursor-pointer"
+            className="min-h-[44px] px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 backdrop-blur-sm inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-white/95 transition-colors cursor-pointer"
           >
-            <MapPin className="w-4 h-4 text-[#95D5B2]" />
+            <MapPin className="w-4 h-4 text-[#FBBF24]" />
             <span>
-              {currentCity.name} · {currentCity.activeCollectors} verified pickup vans nearby
+              {currentCity.name} · {currentCity.activeCollectors} verified EV pickup vans active
             </span>
           </button>
 
           <h1
-            className="font-display font-bold tracking-tight text-white leading-[1.06] text-4xl sm:text-6xl"
-            style={{ textWrap: 'balance' }}
+            className="font-display font-bold tracking-tight text-white leading-[1.06]"
+            style={{ fontSize: 'clamp(2.4rem, 5.4vw, 4.5rem)', textWrap: 'balance' }}
           >
-            Turn household scrap into instant cash.
+            Turn household scrap into instant UPI cash.
           </h1>
 
           <p className="text-base sm:text-lg text-white/85 max-w-2xl mx-auto leading-relaxed">
-            Clean doorstep pickup on your building&apos;s scheduled day, live digital weighing, and instant UPI payout.
+            Clean doorstep pickup on your building&apos;s scheduled day, live BIS digital weighing, and instant GPay, PhonePe, or Paytm payouts.
           </p>
 
-          <div className="pt-2 flex justify-center">
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
               onClick={() => onNavigate(activeBooking ? 'collector' : 'home')}
-              className="min-h-[48px] px-8 py-3.5 rounded-xl bg-white hover:bg-[#EEF4F0] text-[#1B4332] dark:bg-[#40916C] dark:hover:bg-[#52B788] dark:text-[#0F1714] font-semibold text-base transition-colors inline-flex items-center gap-2 cursor-pointer shadow-lg shadow-black/20"
+              className="min-h-[48px] px-7 py-3 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] dark:bg-[#FBBF24] dark:hover:bg-[#F59E0B] dark:text-[#0F1714] font-semibold text-base transition-colors inline-flex items-center gap-2 cursor-pointer shadow-lg shadow-black/25"
             >
               <span>{activeBooking ? 'Track active pickup' : 'Book a pickup'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('vision')}
+              className="min-h-[48px] px-5 py-3 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-white font-semibold text-sm sm:text-base transition-colors inline-flex items-center gap-2 cursor-pointer backdrop-blur-sm"
+            >
+              <Camera className="w-4 h-4 text-[#FBBF24]" />
+              <span>AI Photo Estimate</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('rates')}
+              className="min-h-[48px] px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-semibold text-sm sm:text-base transition-colors inline-flex items-center gap-2 cursor-pointer"
+            >
+              <span>Live Rates</span>
+            </button>
+            {!isLiteMode && (
+              <button
+                type="button"
+                onClick={() => setIs3DOpen(true)}
+                className="min-h-[48px] px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white/95 font-medium text-sm transition-colors inline-flex items-center gap-2 cursor-pointer"
+              >
+                <Box className="w-4 h-4 text-[#FBBF24]" />
+                <span>3D Scale Preview</span>
+              </button>
+            )}
           </div>
 
-          {/* 3 Count-Up Stats */}
+          {/* 3 Live Count-Up Proof Stats */}
           <div className="pt-8 grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-3xl mx-auto text-left">
-            <div className="rounded-2xl bg-[#0F1714]/65 border border-white/15 p-6">
-              <p className="text-sm font-medium text-white/80">Scrap Recycled</p>
-              <div className="font-data text-3xl font-bold text-white mt-2 tabular-nums">
+            <div className="rounded-2xl bg-[#0F1714]/65 border border-white/15 p-5 backdrop-blur-sm">
+              <p className="text-xs font-semibold uppercase tracking-wider text-white/75">Scrap Recycled</p>
+              <div className="font-data text-2xl sm:text-3xl font-bold text-[#FBBF24] mt-1.5 tabular-nums">
                 <CountUp value={Math.round(impactStats.totalScrapRecycledKg + 42800)} suffix=" kg" startFromZero />
               </div>
             </div>
-            <div className="rounded-2xl bg-[#0F1714]/65 border border-white/15 p-6">
-              <p className="text-sm font-medium text-white/80">CO₂ Saved</p>
-              <div className="font-data text-3xl font-bold text-white mt-2 tabular-nums">
+            <div className="rounded-2xl bg-[#0F1714]/65 border border-white/15 p-5 backdrop-blur-sm">
+              <p className="text-xs font-semibold uppercase tracking-wider text-white/75">CO₂ Saved</p>
+              <div className="font-data text-2xl sm:text-3xl font-bold text-white mt-1.5 tabular-nums">
                 <CountUp value={Math.round(impactStats.co2FootprintSavedKg + 68400)} suffix=" kg" startFromZero />
               </div>
             </div>
-            <div className="rounded-2xl bg-[#0F1714]/65 border border-white/15 p-6">
-              <p className="text-sm font-medium text-white/80">Households Served</p>
-              <div className="font-data text-3xl font-bold text-white mt-2 tabular-nums">
+            <div className="rounded-2xl bg-[#0F1714]/65 border border-white/15 p-5 backdrop-blur-sm">
+              <p className="text-xs font-semibold uppercase tracking-wider text-white/75">Households Served</p>
+              <div className="font-data text-2xl sm:text-3xl font-bold text-white mt-1.5 tabular-nums">
                 <CountUp value={14820 + impactStats.completedPickupsCount} suffix="+" startFromZero />
               </div>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => document.getElementById('compare')?.scrollIntoView({ behavior: 'smooth' })}
+            className="pt-4 inline-flex flex-col items-center gap-1 text-xs text-white/70 hover:text-white transition-colors cursor-pointer"
+          >
+            <span>Explore live rates &amp; how it works</span>
+            <ChevronDown className="w-4 h-4" />
+          </button>
         </div>
       </section>
 
-      {/* 2. STICKY 4-STEP STORY (Book, Pickup, Weigh, Get paid) */}
-      <section
-        id="how-it-works"
-        ref={orbitalRef}
-        className={`scroll-mt-20 relative ${
-          staticMode ? 'lg:h-auto lg:py-24' : 'lg:h-[175vh] lg:py-0'
-        } bg-[#0F1714] text-white py-20 px-4 sm:px-6 lg:px-8`}
-      >
-        <div
-          className={`max-w-5xl mx-auto ${
-            staticMode ? '' : 'lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)]'
-          } flex flex-col justify-center space-y-10`}
-        >
-          <div className="text-center space-y-3">
-            <p className="text-sm font-semibold text-[#95D5B2]">
-              Book · Pickup · Weigh · Get paid
-            </p>
-            <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-tight">
-              Four calm steps from clutter to cash
-            </h2>
-            <p className="text-base text-[#94A39E] max-w-xl mx-auto">
-              Scroll to walk through each step, or tap any card to jump straight in.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {workflowSteps.map((step, idx) => {
-              const isCurrent = activeBasket === idx;
-              return (
-                <motion.div
-                  key={step.num}
-                  onClick={() => setActiveBasket(idx)}
-                  animate={
-                    staticMode
-                      ? { opacity: isCurrent ? 1 : 0.78 }
-                      : {
-                          opacity: isCurrent ? 1 : 0.52,
-                          scale: isCurrent ? 1.02 : 0.98,
-                        }
-                  }
-                  transition={{ duration: staticMode ? 0.15 : 0.35, ease: [0.16, 1, 0.3, 1] }}
-                  className={`p-6 rounded-2xl bg-[#182420] border cursor-pointer flex flex-col justify-between gap-4 ${
-                    isCurrent ? 'border-[#40916C]' : 'border-[#263630]'
-                  }`}
-                >
-                  <div className="space-y-3">
-                    <span className="font-data text-sm font-semibold text-[#95D5B2]">
-                      {step.num} · {step.shortTitle}
-                    </span>
-                    <h3 className="font-display text-lg font-bold text-[#F1F5F3]">
-                      {step.title}
-                    </h3>
-                    <p className="text-sm text-[#94A39E] leading-relaxed">{step.desc}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      step.action();
-                    }}
-                    className="min-h-[44px] text-sm font-semibold text-[#95D5B2] hover:underline inline-flex items-center gap-1.5 cursor-pointer self-start"
-                  >
-                    <span>{step.cta}</span>
-                    <ArrowUpRight className="w-4 h-4" />
-                  </button>
-                </motion.div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* 3. LIVE RATES COMPARE WITH FOLDCOMPARESLIDER */}
-      <section
-        id="compare"
-        className="scroll-mt-24 bg-[#F7FAF8] dark:bg-[#0F1714] py-20 sm:py-24 px-4 sm:px-6 lg:px-8"
-      >
-        <div className="max-w-5xl mx-auto space-y-12">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-            <div className="space-y-3 max-w-2xl">
-              <p className="text-sm font-semibold text-[#1B4332] dark:text-[#40916C]">
-                Live {currentCity.name} Rates
-              </p>
-              <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#1E293B] dark:text-[#F1F5F3]">
-                Fair prices, benchmarked daily.
-              </h2>
-              <p className="text-base text-[#52635C] dark:text-[#94A39E] leading-relaxed">
-                Every rate tracks the city mandi (local wholesale recycling market), so you see the exact price per kilogram before we arrive.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('rates')}
-              className="min-h-[44px] px-5 py-3 rounded-xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] hover:border-[#1B4332] dark:hover:border-[#40916C] text-sm font-semibold text-[#1B4332] dark:text-[#40916C] inline-flex items-center gap-2 shrink-0 cursor-pointer"
-            >
-              <span>See all city rates</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            {marqueeRates.slice(0, 4).map((item) => (
-              <div
-                key={item.id}
-                className="rounded-2xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] p-6 space-y-2"
-              >
-                <p className="text-sm text-[#52635C] dark:text-[#94A39E]">{item.name}</p>
-                <p className="font-data text-2xl font-bold text-[#1B4332] dark:text-[#40916C] tabular-nums">
-                  ₹{item.rate}/kg
-                </p>
-              </div>
-            ))}
-          </div>
-
-          <FoldCompareSlider
-            leftLabel="Local kabadiwala"
-            leftTitle="Manual scales & guesswork"
-            leftPoints={[
-              'Unverified spring scales',
-              'Unpredictable moisture cuts',
-              'Haggling at your doorstep',
-              'No receipt or weight log',
-            ]}
-            rightLabel="ReScrap Standard"
-            rightTitle="Digital weighing & instant UPI"
-            rightPoints={[
-              'Calibrated Bluetooth scale',
-              'Published mandi-linked rates',
-              'Instant GPay, PhonePe, or Paytm',
-              'Digital receipt for every kilo',
-            ]}
-          />
-        </div>
-      </section>
-
-      {/* 4. IMPACT NUMBERS IN ONE ROW */}
-      <section className="bg-white dark:bg-[#182420] border-y border-[#E2E8E5] dark:border-[#263630] py-16 sm:py-20 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-5xl mx-auto space-y-8">
-          <div className="space-y-2">
-            <p className="text-sm font-semibold text-[#1B4332] dark:text-[#40916C]">
-              Measured Household Impact
-            </p>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-              Every kilogram weighed and traced to certified recyclers.
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {[
-              {
-                label: 'Scrap recycled',
-                value: `${(impactStats.totalScrapRecycledKg + 42800).toLocaleString('en-IN')} kg`,
-              },
-              {
-                label: 'CO₂ prevented',
-                value: `${(impactStats.co2FootprintSavedKg + 68400).toLocaleString('en-IN')} kg`,
-              },
-              {
-                label: 'Households served',
-                value: `${(14820 + impactStats.completedPickupsCount).toLocaleString('en-IN')}+`,
-              },
-              {
-                label: 'Average UPI payout',
-                value: '< 2 min',
-              },
-            ].map((stat) => (
-              <div
-                key={stat.label}
-                className="rounded-2xl bg-[#F7FAF8] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630] p-6 space-y-2"
-              >
-                <p className="text-sm text-[#52635C] dark:text-[#94A39E]">{stat.label}</p>
-                <p className="font-data text-2xl sm:text-3xl font-bold text-[#1B4332] dark:text-[#40916C] tabular-nums">
-                  {stat.value}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* 5. ONE "SCAN YOUR SCRAP, GET A PRICE IN SECONDS" MOMENT LINKING TO AI SCAN */}
-      <section className="bg-[#F7FAF8] dark:bg-[#0F1714] py-20 sm:py-24 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-5xl mx-auto">
-          <div className="rounded-3xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] p-8 sm:p-12 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
-            <div className="space-y-4 max-w-2xl">
-              <p className="text-sm font-semibold text-[#1B4332] dark:text-[#40916C]">
-                Instant Photo Estimate
-              </p>
-              <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#1E293B] dark:text-[#F1F5F3]">
-                Scan your scrap, get a price in seconds.
-              </h2>
-              <p className="text-base text-[#52635C] dark:text-[#94A39E] leading-relaxed">
-                Snap a quick photo of old cartons, appliances, wires, or newspapers. Our AI scanner identifies the material and estimates your payout right away.
-              </p>
-            </div>
-            <div className="shrink-0">
-              <button
-                type="button"
-                onClick={() => onNavigate('vision')}
-                className="min-h-[48px] px-7 py-3.5 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-white dark:bg-[#40916C] dark:hover:bg-[#52B788] dark:text-[#0F1714] font-semibold text-base inline-flex items-center gap-2 cursor-pointer transition-colors"
-              >
-                <Camera className="w-5 h-5" />
-                <span>Scan with AI</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Legacy extra homepage sections retained in source code per design requirement, not rendered */}
-      {false && (<>
       {/* Sticky Chapter Nav */}
       <StickyChapterNav
         chapters={[
           { id: 'overview', label: 'Overview' },
           { id: 'compare', label: 'Estimate & Compare' },
           { id: 'how-it-works', label: 'How it works' },
-          { id: 'cities', label: 'Cities & Proof' },
           { id: 'faq', label: 'FAQ' },
         ]}
       />
@@ -1391,261 +1172,6 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
         </div>
       </section>
 
-      {/* 6. STICKY INDIA FOOTPRINT WITH SCROLL-PHASED VECTOR CALLOUTS */}
-      <section
-        id="cities"
-        ref={mapRef}
-        className={`scroll-mt-20 relative ${
-          staticMode ? 'h-auto py-16' : 'h-[165vh]'
-        } bg-[#F7FAF8] dark:bg-[#0F1714] text-[#1E293B] dark:text-[#F1F5F3]`}
-      >
-        <div
-          className={`${
-            staticMode ? '' : 'sticky top-16 h-[calc(100vh-4rem)]'
-          } max-w-6xl mx-auto px-4 sm:px-8 flex flex-col justify-center`}
-        >
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-            <div className="lg:col-span-5 space-y-5">
-              <p className="text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
-                Cities We Serve
-              </p>
-              <div className="h-16 overflow-hidden">
-                <motion.div
-                  animate={{ y: mapPhase === 'rwa' ? -64 : 0 }}
-                  transition={{ duration: staticMode ? 0.15 : 0.45, ease: [0.16, 1, 0.3, 1] }}
-                >
-                  <h2 className="h-16 flex items-center font-display text-3xl sm:text-4xl font-bold">
-                    Metro EV Hubs
-                  </h2>
-                  <h2 className="h-16 flex items-center font-display text-3xl sm:text-4xl font-bold">
-                    Apartment Communities
-                  </h2>
-                </motion.div>
-              </div>
-              <p className="text-base text-[#52635C] dark:text-[#94A39E] leading-relaxed">
-                Tap any city to update live scrap rates, local drop-box addresses, and verified collectors in your neighborhood.
-              </p>
-              <div className="flex flex-wrap gap-2 pt-2">
-                {CITY_MAP_NODES.filter((n) => n.id !== 'pun').map((node) => (
-                  <button
-                    key={node.id}
-                    type="button"
-                    onClick={() => onSelectCity(node.id)}
-                    className={`min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                      currentCity.id === node.id
-                        ? 'bg-[#1B4332] dark:bg-[#40916C] text-white dark:text-[#0F1714] border-[#1B4332] dark:border-[#40916C]'
-                        : 'bg-white dark:bg-[#182420] text-[#1E293B] dark:text-[#F1F5F3] border-[#E2E8E5] dark:border-[#263630] hover:border-[#1B4332] dark:hover:border-[#40916C]'
-                    }`}
-                  >
-                    {node.city}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="lg:col-span-7 flex justify-center">
-              <div className="relative w-full max-w-[420px] aspect-[4/5] bg-white dark:bg-[#182420] rounded-3xl border border-[#E2E8E5] dark:border-[#263630] p-4 flex items-center justify-center">
-                <svg
-                  viewBox="0 0 360 440"
-                  className="w-full h-full overflow-visible"
-                  role="img"
-                  aria-label="Cities served by ReScrap across India"
-                >
-                  <path
-                    d="M158 34 L182 48 L196 76 L218 102 L248 118 L286 122 L316 142 L292 168 L266 172 L248 196 L236 232 L212 272 L198 320 L182 372 L162 414 L144 378 L128 328 L108 268 L94 218 L66 184 L82 152 L114 134 L126 98 L142 64 Z"
-                    className="fill-[#EEF4F0] dark:fill-[#0F1714] stroke-[#C7D5CE] dark:stroke-[#263630]"
-                    strokeWidth="1.5"
-                  />
-
-                  {CITY_MAP_NODES.map((node, i) => {
-                    const isActivePhase = node.phase === mapPhase;
-                    const isSelectedCity = currentCity.id === node.id;
-                    const active = isActivePhase || isSelectedCity;
-                    const x2 = node.x + node.dx;
-                    const y2 = node.y + node.dy;
-
-                    return (
-                      <g
-                        key={node.id}
-                        className="cursor-pointer"
-                        onClick={() => {
-                          if (node.id !== 'pun') onSelectCity(node.id);
-                        }}
-                      >
-                        <motion.line
-                          x1={node.x}
-                          y1={node.y}
-                          x2={x2}
-                          y2={y2}
-                          stroke={isSelectedCity ? '#F59E0B' : '#40916C'}
-                          strokeWidth={isSelectedCity ? 2 : 1.25}
-                          initial={staticMode ? false : { pathLength: 0, opacity: 0 }}
-                          animate={{
-                            pathLength: active ? 1 : 0.25,
-                            opacity: active ? 1 : 0.3,
-                          }}
-                          transition={{
-                            duration: staticMode ? 0.1 : 0.45,
-                            delay: staticMode ? 0 : i * 0.05,
-                          }}
-                        />
-                        <circle
-                          cx={node.x}
-                          cy={node.y}
-                          r={isSelectedCity ? 6 : 4}
-                          fill={isSelectedCity ? '#F59E0B' : '#1B4332'}
-                        />
-                        <motion.g
-                          initial={staticMode ? false : { opacity: 0, scale: 0.9 }}
-                          animate={
-                            staticMode
-                              ? { opacity: active ? 1 : 0.45 }
-                              : {
-                                  opacity: active ? 1 : 0.4,
-                                  scale: active ? 1 : 0.92,
-                                }
-                          }
-                          transition={{ duration: staticMode ? 0.1 : 0.3 }}
-                        >
-                          <rect
-                            x={node.dx < 0 ? x2 - 96 : x2}
-                            y={y2 - 18}
-                            width="96"
-                            height="36"
-                            rx="8"
-                            fill={isSelectedCity ? '#1B4332' : '#1E293B'}
-                          />
-                          <text
-                            x={node.dx < 0 ? x2 - 48 : x2 + 48}
-                            y={y2 - 2}
-                            textAnchor="middle"
-                            fill="#FFFFFF"
-                            fontSize="10"
-                            fontWeight="600"
-                          >
-                            {node.city}
-                          </text>
-                          <text
-                            x={node.dx < 0 ? x2 - 48 : x2 + 48}
-                            y={y2 + 11}
-                            textAnchor="middle"
-                            fill="#FBBF24"
-                            fontSize="8.5"
-                          >
-                            {node.tag}
-                          </text>
-                        </motion.g>
-                      </g>
-                    );
-                  })}
-                </svg>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 7. HORIZONTAL GALLERY STRIP + ROLLING ODOMETER */}
-      <section ref={visionRef} className="bg-[#1B4332] dark:bg-[#182420] text-white py-24 overflow-hidden">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-12 flex flex-col md:flex-row md:items-end justify-between gap-6">
-          <div className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#FBBF24]">
-              Clean Recycling Process
-            </p>
-            <h2
-              className="font-display font-bold"
-              style={{ fontSize: 'clamp(1.85rem, 3.4vw, 3rem)' }}
-            >
-              From your home to certified mills.
-            </h2>
-          </div>
-
-          <motion.div
-            onViewportEnter={() => setOdometerRolled(true)}
-            viewport={{ once: true, amount: 0.5 }}
-            className="flex items-baseline gap-1 shrink-0"
-          >
-            <div className="h-16 overflow-hidden font-display font-bold text-6xl tabular-nums">
-              <motion.div
-                animate={{ y: odometerRolled ? -9 * 64 : 0 }}
-                transition={{ duration: 1.4, ease: [0.16, 1, 0.3, 1] }}
-              >
-                {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-                  <div key={n} className="h-16 leading-[64px]">
-                    {n}
-                  </div>
-                ))}
-              </motion.div>
-            </div>
-            <div className="h-16 overflow-hidden font-display font-bold text-6xl tabular-nums">
-              <motion.div
-                animate={{ y: odometerRolled ? -19 * 64 : 0 }}
-                transition={{ duration: 1.7, ease: [0.16, 1, 0.3, 1] }}
-              >
-                {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n, idx) => (
-                  <div key={idx} className="h-16 leading-[64px]">
-                    {n}
-                  </div>
-                ))}
-              </motion.div>
-            </div>
-            <span className="font-display font-bold text-5xl text-[#FBBF24]">%</span>
-            <span className="ml-2 text-xs text-white/75 max-w-[115px] leading-tight">
-              Scale accuracy &amp; landfill diversion
-            </span>
-          </motion.div>
-        </div>
-
-        {isLiteMode ? (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            {[
-              { caption: '01 · Neat Household Bundling', detail: 'Separate dry paper, cartons, plastics, and e-waste.' },
-              { caption: '02 · Clean Electric Pickup Fleet', detail: 'On-time EV vans in 2-hour doorstep windows.' },
-              { caption: '03 · Digital Bluetooth Scale', detail: 'Live ±2 g readings shown on your phone.' },
-              { caption: '04 · Verified Paper & Fiber Mills', detail: '100% traceable recycling into new paper.' },
-              { caption: '05 · 24/7 Smart Drop-Box Network', detail: 'Drop items anytime for extra UPI bonus.' },
-            ].map((slide) => (
-              <div
-                key={slide.caption}
-                className="rounded-2xl bg-[#143326] dark:bg-[#0F1714] border border-white/15 p-5 space-y-2"
-              >
-                <div className="text-sm font-semibold text-[#FBBF24]">{slide.caption}</div>
-                <p className="text-xs text-white/80 leading-relaxed">{slide.detail}</p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <motion.div
-            style={staticMode ? undefined : { x: stripX }}
-            className="flex gap-6 px-4 sm:px-8 w-max"
-          >
-            {[
-              { img: heroImg, caption: '01 · Neat Household Bundling' },
-              { img: evPickupImg, caption: '02 · Clean Electric Pickup Fleet' },
-              { img: smartScaleImg, caption: '03 · Digital Bluetooth Scale' },
-              { img: circularBalesImg, caption: '04 · Verified Paper & Fiber Mills' },
-              { img: smartHubImg, caption: '05 · 24/7 Smart Drop-Box Network' },
-            ].map((slide) => (
-              <div
-                key={slide.caption}
-                className="w-72 sm:w-96 rounded-2xl overflow-hidden bg-[#143326] dark:bg-[#0F1714] border border-white/10 shrink-0"
-              >
-                <div className="aspect-4/3 overflow-hidden">
-                  <img
-                    src={slide.img}
-                    alt={slide.caption}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="px-4 py-3 text-sm font-medium text-white/90">{slide.caption}</div>
-              </div>
-            ))}
-          </motion.div>
-        )}
-      </section>
-
       {/* 8. SPOTLIGHT & EXPANDING CORNER-BRACKET ACTION CARDS */}
       <section className="bg-[#0F1714] text-white py-24 px-4 sm:px-6 lg:px-8 border-t border-[#263630]">
         <div className="max-w-7xl mx-auto">
@@ -2057,17 +1583,15 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
         </div>
       </section>
 
-      </>)}
-
-      {/* 6. FAQ & FINAL CALL TO ACTION */}
+      {/* 11. FAQ & FINAL CALL TO ACTION */}
       <div className="bg-[#F7FAF8] dark:bg-[#0F1714] py-16 sm:py-24 px-4 sm:px-6 lg:px-8 border-t border-[#E2E8E5] dark:border-[#263630]">
-        <div className="max-w-5xl mx-auto">
+        <div className="max-w-7xl mx-auto">
           <PageFaqAndCta
             faqId="faq"
             faqs={[
               {
                 q: 'Is there any doorstep pickup fee?',
-                a: 'Orders meeting the ₹250 minimum (or Priority Pass members) have zero pickup fee. For smaller orders, you can wait until you have more or pay a small ₹25 fee.',
+                a: `Doorstep pickup starts at ₹${ECONOMICS_CONFIG.hardMinBookingValueInr}. Orders of ₹${ECONOMICS_CONFIG.minPickupValueInr}+ (or ₹${ECONOMICS_CONFIG.subscriberMinFreePickupValueInr}+ for Priority Pass members) have zero pickup fee; smaller orders carry a ₹${ECONOMICS_CONFIG.smallPickupFeeInr} fee (₹${ECONOMICS_CONFIG.subscriberSmallPickupFeeInr} for members).`,
               },
               {
                 q: 'How is my scrap weighed?',

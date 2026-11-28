@@ -160,7 +160,7 @@ export const LiveRates: React.FC<LiveRatesProps> = ({
   ];
 
   return (
-    <div className="max-w-5xl mx-auto pt-4 pb-28 lg:pb-16 space-y-16">
+    <div className="max-w-7xl mx-auto pt-4 pb-28 lg:pb-16 space-y-12">
       {/* Page Hero */}
       <PageHero
         id="overview"
@@ -324,13 +324,13 @@ export const LiveRates: React.FC<LiveRatesProps> = ({
 
             <div className="lg:col-span-4 bg-[#143326] dark:bg-[#0F1714] border border-white/15 rounded-xl p-6 flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm text-white/80">
+                <div className="text-xs uppercase tracking-wider text-white/75">
                   Instant Value{cleanSortedBonus ? ' (+12%)' : ''}
                 </div>
-                <div className="font-data text-3xl font-bold text-white mt-1">
+                <div className="font-data text-3xl font-bold text-[#FBBF24] mt-1">
                   <AnimatedCounter value={Math.round(calculatedPayout)} prefix="₹" />
                 </div>
-                <div className="text-sm text-white/75 mt-1">
+                <div className="text-xs text-white/75 mt-1">
                   <AnimatedCounter value={calculatedCo2} decimals={1} suffix=" kg CO₂" />
                 </div>
               </div>
@@ -343,7 +343,7 @@ export const LiveRates: React.FC<LiveRatesProps> = ({
                     onBookItem(activeCalcItem);
                   }
                 }}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#EEF4F0] text-[#1B4332] dark:bg-[#40916C] dark:text-[#0F1714] text-sm font-semibold shrink-0 cursor-pointer"
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] dark:bg-[#FBBF24] dark:text-[#0F1714] text-sm font-semibold shrink-0 cursor-pointer"
               >
                 Book
               </button>
@@ -425,7 +425,7 @@ export const LiveRates: React.FC<LiveRatesProps> = ({
                     </button>
 
                     <div className="text-right shrink-0">
-                      <div className="font-data tabular-nums text-2xl font-bold text-[#1B4332] dark:text-[#40916C]">
+                      <div className="font-data tabular-nums text-2xl font-bold text-[#D97706] dark:text-[#FBBF24]">
                         ₹{rate}
                         <span className="text-sm font-normal text-[#52635C] dark:text-[#94A39E]">
                           /{item.unit}
@@ -496,7 +496,7 @@ export const LiveRates: React.FC<LiveRatesProps> = ({
                       <button
                         type="button"
                         onClick={() => onBookItem(item)}
-                        className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-white dark:bg-[#40916C] dark:hover:bg-[#52B788] dark:text-[#0F1714] text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[44px] px-4 py-2 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] dark:bg-[#FBBF24] dark:hover:bg-[#F59E0B] dark:text-[#0F1714] text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <span>Sell</span>
                         <ArrowRight className="w-4 h-4" />
@@ -672,7 +672,7 @@ export const LiveRates: React.FC<LiveRatesProps> = ({
                 {cartEntries.length} {cartEntries.length === 1 ? 'material' : 'materials'} ·{' '}
                 <span className="font-data font-semibold text-white">{cartTotalWeight} kg</span>
               </div>
-              <div className="font-data tabular-nums text-xl font-bold text-white">
+              <div className="font-data tabular-nums text-xl font-bold text-[#FBBF24]">
                 Est. ₹{Math.round(cartTotalCash).toLocaleString('en-IN')}
               </div>
             </div>
@@ -693,7 +693,7 @@ export const LiveRates: React.FC<LiveRatesProps> = ({
                     onApplyItemsToBooking(rateCart);
                   }
                 }}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#EEF4F0] text-[#1B4332] dark:bg-[#40916C] dark:text-[#0F1714] text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] dark:bg-[#FBBF24] dark:text-[#0F1714] text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Book Selected</span>
                 <ArrowRight className="w-4 h-4" />

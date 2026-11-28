@@ -292,10 +292,10 @@ export const FoldCompareSlider: React.FC<FoldCompareSliderProps> = ({
         {/* Right Underlay: ReScrap Standard */}
         <div className="p-6 sm:p-8 flex flex-col justify-between min-h-[260px] pointer-events-none select-none">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-semibold text-[#1B4332] dark:text-[#40916C]">
+            <span className="text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
               {rightLabel}
             </span>
-            <span className="font-data text-sm font-semibold text-[#1B4332] dark:text-[#40916C]">
+            <span className="font-data text-xs font-semibold text-[#D97706] dark:text-[#FBBF24]">
               0% hidden cuts
             </span>
           </div>
@@ -321,10 +321,10 @@ export const FoldCompareSlider: React.FC<FoldCompareSliderProps> = ({
           }}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-semibold text-[#52635C] dark:text-[#94A39E]">
+            <span className="text-xs font-semibold uppercase tracking-widest text-[#52635C] dark:text-[#94A39E]">
               {leftLabel}
             </span>
-            <span className="font-data text-sm font-semibold text-[#52635C] dark:text-[#94A39E]">
+            <span className="font-data text-xs font-semibold text-[#DC2626] dark:text-[#F87171]">
               Variable rates
             </span>
           </div>
@@ -344,7 +344,7 @@ export const FoldCompareSlider: React.FC<FoldCompareSliderProps> = ({
         {/* Vertical Split Line */}
         <div
           aria-hidden="true"
-          className="absolute top-0 bottom-0 w-0.5 bg-[#1B4332] dark:bg-[#40916C] pointer-events-none"
+          className="absolute top-0 bottom-0 w-0.5 bg-[#F59E0B] dark:bg-[#FBBF24] pointer-events-none"
           style={{
             left: `${split}%`,
             transition: isSnapping && !isDragging ? 'left 0.2s cubic-bezier(0.16, 1, 0.3, 1)' : 'none',
@@ -354,7 +354,7 @@ export const FoldCompareSlider: React.FC<FoldCompareSliderProps> = ({
         {/* Centered Grab Handle */}
         <div
           aria-hidden="true"
-          className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-10 h-10 rounded-full bg-[#1B4332] dark:bg-[#40916C] text-white dark:text-[#0F1714] font-bold text-sm flex items-center justify-center shadow-lg border-2 border-white dark:border-[#0F1714] pointer-events-none"
+          className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-10 h-10 rounded-full bg-[#F59E0B] dark:bg-[#FBBF24] text-[#111827] dark:text-[#0F1714] font-bold text-sm flex items-center justify-center shadow-lg border-2 border-white dark:border-[#0F1714] pointer-events-none"
           style={{
             left: `clamp(22px, ${split}%, calc(100% - 22px))`,
             transition: isSnapping && !isDragging ? 'left 0.2s cubic-bezier(0.16, 1, 0.3, 1)' : 'none',

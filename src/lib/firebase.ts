@@ -37,6 +37,7 @@ import {
   isValidWeekdayName,
   calculateSubscriptionRenewalDate,
   type SocietySchedule,
+  type MandiRateRecord,
 } from '../config/economicsConfig';
 import residentPortraitImg from '../assets/images/resident_portrait_editorial_1795609177754.webp';
 
@@ -760,5 +761,95 @@ export async function pledgeToSocietyDriveInFirestore(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+function sanitizeRateMap(input: Record<string, number>): Record<string, number> {
+  const cleaned: Record<string, number> = {};
+  const entries = Object.entries(input || {}).slice(0, 30);
+  for (const [key, val] of entries) {
+    const safeKey = sanitizeDocId(key);
+    const num = Number(val);
+    if (safeKey && Number.isFinite(num) && num > 0 && num <= 10000) {
+      cleaned[safeKey] = Number(num.toFixed(2));
+    }
+  }
+  return cleaned;
+}
+
+export function subscribeToMandiRates(
+  onData: (record: MandiRateRecord | null) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'mandi_rates/latest';
+  return onSnapshot(
+    doc(db, 'mandi_rates', 'latest'),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const data = snap.data() as MandiRateRecord;
+      onData({
+        ...data,
+        id: data.id || snap.id,
+        wholesaleRates: data.wholesaleRates || {},
+        householdRates: data.householdRates || {},
+        sources: Array.isArray(data.sources) ? data.sources.slice(0, 10) : [],
+      });
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.GET, path);
+    }
+  );
+}
+
+export async function saveDailyMandiRatesToFirestore(
+  record: Omit<MandiRateRecord, 'id' | 'updatedAt'> & { id?: string }
+): Promise<MandiRateRecord> {
+  const safeId = sanitizeDocId(record.id || 'latest') || 'latest';
+  const path = `mandi_rates/${safeId}`;
+  const safeWholesale = sanitizeRateMap(record.wholesaleRates);
+  const safeHousehold = sanitizeRateMap(record.householdRates);
+
+  if (Object.keys(safeWholesale).length === 0 || Object.keys(safeHousehold).length === 0) {
+    throw new Error('At least one valid wholesale and household rate is required.');
+  }
+
+  const safeSources = Array.isArray(record.sources)
+    ? record.sources
+        .filter((s) => s && typeof s.uri === 'string' && /^https?:\/\//i.test(s.uri))
+        .slice(0, 10)
+        .map((s) => ({
+          title: clampStr(s.title, 120, s.uri),
+          uri: clampStr(s.uri, 400),
+        }))
+    : [];
+
+  const payload: MandiRateRecord = {
+    id: safeId,
+    city: clampStr(record.city, 80, 'Bengaluru'),
+    effectiveDate: clampStr(record.effectiveDate, 32, new Date().toISOString().slice(0, 10)),
+    wholesaleRates: safeWholesale,
+    householdRates: safeHousehold,
+    sourceMode:
+      record.sourceMode === 'gemini_verified' || record.sourceMode === 'hybrid'
+        ? record.sourceMode
+        : 'manual',
+    ...(record.verificationSummary
+      ? { verificationSummary: clampStr(record.verificationSummary, 800) }
+      : {}),
+    ...(safeSources.length > 0 ? { sources: safeSources } : {}),
+    ...(record.updatedByEmail ? { updatedByEmail: clampStr(record.updatedByEmail, 160) } : {}),
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    await setDoc(doc(db, 'mandi_rates', safeId), payload);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    throw error;
   }
 }

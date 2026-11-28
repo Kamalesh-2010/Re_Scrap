@@ -91,7 +91,7 @@ export const MyRewardsDashboard: React.FC<MyRewardsDashboardProps> = ({
   };
 
   return (
-    <div className="max-w-5xl mx-auto pt-4 pb-24 lg:pb-16 space-y-16">
+    <div className="max-w-7xl mx-auto pt-4 pb-24 lg:pb-16 space-y-12">
       {notice && (
         <div
           className={`p-4 rounded-xl border text-sm font-medium ${
@@ -155,7 +155,7 @@ export const MyRewardsDashboard: React.FC<MyRewardsDashboardProps> = ({
         visual={
           <div className="rounded-2xl bg-[#1B4332] dark:bg-[#14201C] border border-[#1B4332] dark:border-[#263630] p-6 text-white space-y-6">
             <div className="flex items-center justify-between text-sm">
-              <span className="inline-flex items-center gap-2 font-semibold text-[#95D5B2]">
+              <span className="inline-flex items-center gap-2 font-semibold text-[#FBBF24]">
                 <Sparkles className="w-4 h-4" />
                 <span>ReScrap Wallet</span>
               </span>
@@ -164,7 +164,7 @@ export const MyRewardsDashboard: React.FC<MyRewardsDashboardProps> = ({
 
             <div>
               <p className="text-sm text-white/80">{userName}&apos;s Balance</p>
-              <div className="font-data tabular-nums text-4xl font-bold text-white mt-1">
+              <div className="font-data tabular-nums text-4xl font-bold text-[#FBBF24] mt-1">
                 <CountUp value={pts} suffix=" pts" />
               </div>
             </div>
@@ -242,7 +242,7 @@ export const MyRewardsDashboard: React.FC<MyRewardsDashboardProps> = ({
             {REDEMPTION_OPTIONS.map((opt) => (
               <SpotlightSpecCard key={opt.id} className="p-6 flex flex-col justify-between gap-6">
                 <div className="space-y-2">
-                  <div className="font-data text-sm font-semibold text-[#1B4332] dark:text-[#40916C]">
+                  <div className="font-data text-sm font-semibold text-[#D97706] dark:text-[#FBBF24]">
                     {opt.costPoints} Eco-Points
                   </div>
                   <h3 className="font-display text-lg font-bold text-[#1E293B] dark:text-[#F1F5F3]">

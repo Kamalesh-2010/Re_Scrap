@@ -104,7 +104,7 @@ export const ImpactDashboard: React.FC<ImpactDashboardProps> = ({
   ];
 
   return (
-    <div className="max-w-5xl mx-auto pt-4 pb-24 lg:pb-16 space-y-16">
+    <div className="max-w-7xl mx-auto pt-4 pb-24 lg:pb-16 space-y-12">
       {/* Page Hero */}
       <PageHero
         id="overview"
@@ -256,7 +256,7 @@ export const ImpactDashboard: React.FC<ImpactDashboardProps> = ({
               <div className="text-sm font-medium text-[#52635C] dark:text-[#94A39E]">
                 Instant Cash Earned
               </div>
-              <div className="font-data text-3xl font-bold text-[#1B4332] dark:text-[#40916C]">
+              <div className="font-data text-3xl font-bold text-[#D97706] dark:text-[#FBBF24]">
                 <AnimatedCounter value={Math.round(stats.totalEarningsInr * mult)} prefix="₹" />
               </div>
               <div className="text-sm text-[#52635C] dark:text-[#94A39E]">
@@ -352,7 +352,7 @@ export const ImpactDashboard: React.FC<ImpactDashboardProps> = ({
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="font-data font-bold text-[#1B4332] dark:text-[#40916C]">
+                      <div className="font-data font-bold text-[#D97706] dark:text-[#FBBF24]">
                         ₹{p.payoutInr}
                       </div>
                       <div className="font-data text-sm text-[#52635C] dark:text-[#94A39E]">

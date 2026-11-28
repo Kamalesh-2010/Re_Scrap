@@ -58,8 +58,8 @@ import {
 } from '../config/economicsConfig';
 import { auth } from '../lib/firebase';
 import { soundFx } from '../services/soundFx';
-import { CountUp } from '../design-system/components';
-import { PageHero, PageFaqAndCta } from '../design-system/PageStory';
+import { CountUp, StickyChapterNav } from '../design-system/components';
+import { PageHero, StoryChapter, PageFaqAndCta } from '../design-system/PageStory';
 import { MOTION_CONFIG, SURFACE } from '../design-system/tokens';
 import { useLiteMode } from '../context/LiteModeContext';
 import {
@@ -91,6 +91,8 @@ interface HomeBookPickupProps {
   currentUser?: UserProfile | null;
   onNavigateToAccount?: () => void;
   onRequireAuth?: () => void;
+  householdRateOverrides?: Record<string, number>;
+  wholesaleRateOverrides?: Record<string, number>;
 }
 
 /** Compress uploaded household photos client-side before sending to Gemini Vision. */
@@ -148,7 +150,7 @@ const PICKUP_CHAPTERS = [
 const PICKUP_FAQS = [
   {
     q: 'Is there any doorstep pickup fee?',
-    a: `Doorstep pickup is free when your estimated scrap value is ₹${ECONOMICS_CONFIG.minPickupValueInr} or more. Below ₹${ECONOMICS_CONFIG.minPickupValueInr}, you can either wait until you have more scrap or add a flat ₹${ECONOMICS_CONFIG.smallPickupFeeInr} pickup fee.`,
+    a: `Minimum doorstep pickup order is ₹${ECONOMICS_CONFIG.hardMinBookingValueInr}. Doorstep pickup is free from ₹${ECONOMICS_CONFIG.minPickupValueInr} (₹${ECONOMICS_CONFIG.subscriberMinFreePickupValueInr} for Priority members). Orders between ₹${ECONOMICS_CONFIG.hardMinBookingValueInr} and the free threshold carry a ₹${ECONOMICS_CONFIG.smallPickupFeeInr} fee (₹${ECONOMICS_CONFIG.subscriberSmallPickupFeeInr} for Priority members).`,
   },
   {
     q: 'How accurate is the digital weighing scale?',
@@ -185,6 +187,8 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
   currentUser = null,
   onNavigateToAccount,
   onRequireAuth,
+  householdRateOverrides,
+  wholesaleRateOverrides,
 }) => {
   const { isLiteMode } = useLiteMode();
   const prefersReduced = useReducedMotion();
@@ -313,18 +317,67 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
     }
   }, [prefilledItems]);
 
-  const filteredItems = SCRAP_ITEMS.filter(
+  // Fetch daily auto-filled profitable rates from backend (gracefully falls back to mockData.ts if offline)
+  const [dailyLiveResidentRates, setDailyLiveResidentRates] = useState<Record<string, number>>({});
+  const [dailyLiveMandiRates, setDailyLiveMandiRates] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/rates/daily-live')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.success) return;
+        if (data.autoResidentRatesByItemId && typeof data.autoResidentRatesByItemId === 'object') {
+          setDailyLiveResidentRates(data.autoResidentRatesByItemId);
+        }
+        if (data.mandiRatesByItemId && typeof data.mandiRatesByItemId === 'object') {
+          setDailyLiveMandiRates(data.mandiRatesByItemId);
+        }
+      })
+      .catch(() => {
+        // Offline or unreachable: gracefully retain mockData.ts fallback rates
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const mergedWholesaleOverrides = React.useMemo(
+    () => ({
+      ...dailyLiveMandiRates,
+      ...(wholesaleRateOverrides || {}),
+    }),
+    [dailyLiveMandiRates, wholesaleRateOverrides]
+  );
+
+  const effectiveScrapItems = React.useMemo(
+    () =>
+      SCRAP_ITEMS.map((item) => {
+        const manualOverride = householdRateOverrides?.[item.id];
+        const liveAutoRate = dailyLiveResidentRates[item.id];
+        const chosenRate =
+          typeof manualOverride === 'number' && Number.isFinite(manualOverride) && manualOverride > 0
+            ? manualOverride
+            : typeof liveAutoRate === 'number' && Number.isFinite(liveAutoRate) && liveAutoRate > 0
+            ? liveAutoRate
+            : item.ratePerKg;
+        return chosenRate !== item.ratePerKg ? { ...item, ratePerKg: chosenRate } : item;
+      }),
+    [householdRateOverrides, dailyLiveResidentRates]
+  );
+
+  const filteredItems = effectiveScrapItems.filter(
     (item) => categoryFilter === 'all' || item.category === categoryFilter
   );
 
-  const selectedList = SCRAP_ITEMS.filter((i) => (selectedItems[i.id] || 0) > 0);
+  const selectedList = effectiveScrapItems.filter((i) => (selectedItems[i.id] || 0) > 0);
   const totalWeight = selectedList.reduce((sum, i) => sum + (selectedItems[i.id] || 0), 0);
   const totalPayout = selectedList.reduce(
     (sum, i) => sum + (selectedItems[i.id] || 0) * i.ratePerKg,
     0
   );
 
-  // Single-source-of-truth fee calculation from economicsConfig (handles min threshold, fee, and subscriber waiver)
+  // Single-source-of-truth fee calculation from economicsConfig (hard floor, free threshold, subscriber tier)
   const feeBreakdown = computePickupFeeBreakdown(
     totalPayout,
     acceptSmallPickupFee,
@@ -340,7 +393,9 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
       ratePerKg: item.ratePerKg,
     })),
     ECONOMICS_CONFIG.defaultPartnerPayModel,
-    feeBreakdown.pickupFeeInr
+    feeBreakdown.pickupFeeInr,
+    ECONOMICS_CONFIG.defaultStopsPerRoute,
+    { wholesaleRateOverrides: mergedWholesaleOverrides }
   );
 
   // Reset the small-pickup fee toggle & stored waitlist once scrap value meets or exceeds minimum
@@ -603,9 +658,16 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
       setStep('2');
       return;
     }
-    if (feeBreakdown.isBelowMinimum && !acceptSmallPickupFee && !isPriorityMember) {
+    if (feeBreakdown.isBelowHardMinimum) {
       setFormError(
-        `Minimum free pickup is ₹${ECONOMICS_CONFIG.minPickupValueInr}. Choose "We'll collect when you have more" or add the ₹${ECONOMICS_CONFIG.smallPickupFeeInr} pickup fee to continue.`
+        `Minimum doorstep pickup order is ₹${ECONOMICS_CONFIG.hardMinBookingValueInr}. Add ₹${feeBreakdown.hardMinShortfallInr} more scrap to book.`
+      );
+      setStep('1');
+      return;
+    }
+    if (feeBreakdown.isBelowMinimum && !acceptSmallPickupFee) {
+      setFormError(
+        `Minimum free pickup is ₹${feeBreakdown.effectiveFreeThresholdInr}. Choose "We'll collect when you have more" or add the ₹${feeBreakdown.applicableSmallPickupFeeInr} pickup fee to continue.`
       );
       return;
     }
@@ -685,7 +747,8 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
   ];
 
   return (
-    <div className="max-w-6xl mx-auto pt-4 pb-24 lg:pb-16 space-y-12">
+    <div className="max-w-7xl mx-auto pt-4 pb-28 lg:pb-16 space-y-12">
+      <StickyChapterNav chapters={PICKUP_CHAPTERS} />
 
       {/* Active Pickup Banner */}
       {activeBooking && activeBooking.status !== 'cancelled' && (
@@ -752,8 +815,8 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
       <PageHero
         id="overview"
         eyebrow={`${selectedCityName} Doorstep Service`}
-        title="Book a pickup in 3 calm steps"
-        supportText={`Book into your building's fixed weekly ReScrap day. Free pickup on ₹${ECONOMICS_CONFIG.minPickupValueInr}+ orders, paid straight to UPI.`}
+        title="Schedule a doorstep pickup"
+        supportText={`Book into your building's fixed weekly ReScrap day. Free pickup on ₹${ECONOMICS_CONFIG.minPickupValueInr}+ orders, live BIS weighing, and instant UPI payout.`}
         stat={{
           label: 'Net Estimated Payout',
           value: feeBreakdown.netPayoutInr,
@@ -771,7 +834,7 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
             onClick={() => document.getElementById('book-flow')?.scrollIntoView({ behavior: 'smooth' })}
             className={SURFACE.primaryCta}
           >
-            <span>Start booking below</span>
+            <span>Book Pickup Now</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         }
@@ -838,83 +901,28 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
         }
       />
 
-      {/* Interactive 3-Step Wizard */}
-      <section id="book-flow" className="scroll-mt-32 space-y-8">
-        {/* Progress Bar + 3-Step Wizard Controls */}
-        <div className="rounded-2xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] p-6 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
-              {[
-                { id: '1' as const, label: '1. What do you have' },
-                { id: '2' as const, label: '2. Pick your slot' },
-                { id: '3' as const, label: '3. Confirm and get paid' },
-              ].map((s, idx) => {
-                const currentNum = Number(step);
-                const itemNum = idx + 1;
-                const isActive = step === s.id;
-                const isDone = itemNum < currentNum;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      soundFx.playClick();
-                      setStep(s.id);
-                    }}
-                    className={`min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 border transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-[#1B4332] dark:bg-[#40916C] text-white dark:text-[#0F1714] border-transparent'
-                        : isDone
-                        ? 'bg-[#EEF4F0] dark:bg-[#20302A] text-[#1B4332] dark:text-[#95D5B2] border-[#1B4332]/25 dark:border-[#40916C]/35'
-                        : 'bg-[#F7FAF8] dark:bg-[#0F1714] text-[#52635C] dark:text-[#94A39E] border-[#E2E8E5] dark:border-[#263630]'
-                    }`}
-                  >
-                    {isDone && <Check className="w-4 h-4 shrink-0" />}
-                    <span className="truncate">{s.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center justify-between sm:justify-end gap-2 pl-1">
-              <span className="text-sm text-[#52635C] dark:text-[#94A39E]">
-                {feeBreakdown.pickupFeeInr > 0 ? 'Net payout:' : 'Est. payout:'}
-              </span>
-              <span className="font-data tabular-nums text-xl font-bold text-[#1B4332] dark:text-[#40916C]">
-                <CountUp value={feeBreakdown.netPayoutInr} prefix="₹" />
-              </span>
-            </div>
+      {/* Open Single-Page Booking Flow (All Sections Visible Directly) */}
+      <section id="book-flow" className="scroll-mt-32 space-y-6">
+        {/* Building Scheduled Day Banner */}
+        <div className="rounded-2xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm font-semibold text-[#1B4332] dark:text-[#95D5B2]">
+            <Building2 className="w-4 h-4 text-[#D97706] dark:text-[#FBBF24] shrink-0" />
+            <span>
+              Next ReScrap day in your building: {societyWeeklyDay} ({nextBuildingDayInfo.formattedDate})
+            </span>
           </div>
-
-          {/* Building Scheduled Day Banner */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 rounded-xl bg-[#EEF4F0] dark:bg-[#0F1714] border border-[#1B4332]/15 dark:border-[#40916C]/30 text-sm">
-            <div className="flex items-center gap-2 text-[#1B4332] dark:text-[#95D5B2] font-semibold">
-              <Building2 className="w-4 h-4 shrink-0" />
-              <span>
-                Next ReScrap day in your building: {societyWeeklyDay} (
-                {nextBuildingDayInfo.formattedDate})
-              </span>
-            </div>
+          <div className="flex items-center gap-3 text-sm">
+            <span className="text-[#52635C] dark:text-[#94A39E]">
+              {selectedSociety.name}
+              {societiesSource === 'fallback' ? ' (Offline list)' : ''}
+            </span>
             <button
               type="button"
-              onClick={() => {
-                soundFx.playClick();
-                setStep('2');
-              }}
-              className="min-h-[44px] text-left sm:text-right text-sm font-medium text-[#52635C] dark:text-[#94A39E] hover:text-[#1B4332] dark:hover:text-[#40916C] underline cursor-pointer"
+              onClick={() => document.getElementById('slot-section')?.scrollIntoView({ behavior: 'smooth' })}
+              className="font-semibold text-[#D97706] dark:text-[#FBBF24] hover:underline cursor-pointer"
             >
-              {selectedSociety.name} · Change society
-              {societiesSource === 'fallback' ? ' (Offline list)' : ''}
+              Change society
             </button>
-          </div>
-
-          <div className="h-2 rounded-full bg-[#EEF4F0] dark:bg-[#0F1714] overflow-hidden">
-            <motion.div
-              initial={false}
-              animate={{ scaleX: stepProgressScale }}
-              transition={{ duration: staticMode ? 0.1 : MOTION_CONFIG.duration.base, ease: MOTION_CONFIG.ease }}
-              className="h-full w-full origin-left rounded-full bg-[#1B4332] dark:bg-[#40916C]"
-            />
           </div>
         </div>
 
@@ -924,881 +932,703 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
           </div>
         )}
 
-        {/* Main Layout: Step Content + Sticky Cash Summary */}
+        {/* Main Layout: Full Booking Form + Sticky Cash Summary */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <div className="lg:col-span-8 space-y-6">
-            <div className="bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] rounded-2xl p-6 sm:p-8 overflow-hidden">
-              <AnimatePresence mode="wait">
-                {step === '1' && (
-                  <motion.div
-                    key="step-1"
-                    initial={staticMode ? { opacity: 0 } : { opacity: 0, y: 12 }}
-                    animate={staticMode ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                    exit={staticMode ? { opacity: 0 } : { opacity: 0, y: -12 }}
-                    transition={{ duration: staticMode ? 0.14 : 0.28, ease: MOTION_CONFIG.ease }}
-                    className="space-y-8"
+            {/* 1. Select Scrap Items */}
+            <div className="bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] rounded-2xl p-5 sm:p-6 space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <span className="text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
+                    Step 1
+                  </span>
+                  <h2 className="font-display text-2xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
+                    Select your scrap items
+                  </h2>
+                </div>
+                <div className="flex items-center gap-3">
+                  {selectedList.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundFx.playClick();
+                        setSelectedItems({});
+                      }}
+                      className="min-h-[44px] px-2 text-xs font-medium text-[#52635C] dark:text-[#94A39E] hover:text-[#DC2626] dark:hover:text-[#F87171] cursor-pointer"
+                    >
+                      Clear all
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onNavigateToRates}
+                    className="min-h-[44px] px-2 text-xs font-semibold text-[#1B4332] dark:text-[#40916C] hover:underline cursor-pointer"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                      <h2 className="font-display text-2xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-                        1. What do you have
-                      </h2>
-                      <div className="flex items-center gap-4">
-                        {selectedList.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              soundFx.playClick();
-                              setSelectedItems({});
-                            }}
-                            className="min-h-[44px] px-2 text-sm font-medium text-[#52635C] dark:text-[#94A39E] hover:text-[#DC2626] dark:hover:text-[#F87171] cursor-pointer"
-                          >
-                            Clear all
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={onNavigateToRates}
-                          className="min-h-[44px] px-2 text-sm font-semibold text-[#1B4332] dark:text-[#40916C] hover:underline cursor-pointer"
+                    View rate card
+                  </button>
+                </div>
+              </div>
+
+              {/* 1-Tap Household Presets */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {[
+                  {
+                    id: 'monthly-raddi',
+                    title: 'Monthly Raddi',
+                    desc: '12 kg News + 6 kg Cartons',
+                    items: { 'paper-newspaper': 12, 'cardboard-carton': 6 },
+                  },
+                  {
+                    id: 'move-out',
+                    title: 'Move-Out Cartons',
+                    desc: '20 kg Boxes + 6 kg Books',
+                    items: { 'cardboard-carton': 20, 'paper-books': 6 },
+                  },
+                  {
+                    id: 'kitchen-mix',
+                    title: 'Kitchen & Bottles',
+                    desc: '5 kg PET + 5 kg Iron + 4 kg Glass',
+                    items: { 'plastic-pet': 5, 'metal-iron': 5, 'glass-bottles': 4 },
+                  },
+                ].map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      soundFx.playClick();
+                      setSelectedItems(preset.items);
+                    }}
+                    className="min-h-[60px] p-3.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-[#F7FAF8] dark:bg-[#0F1714] hover:border-[#F59E0B] dark:hover:border-[#FBBF24] text-left transition-colors cursor-pointer"
+                  >
+                    <div className="text-sm font-semibold text-[#1E293B] dark:text-[#F1F5F3]">
+                      {preset.title}
+                    </div>
+                    <div className="text-xs text-[#52635C] dark:text-[#94A39E] mt-0.5">
+                      {preset.desc}
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              <FoldSpecTabs
+                layoutGroupId="pickup-cat-filter"
+                value={categoryFilter}
+                onChange={setCategoryFilter}
+                options={categories}
+              />
+
+              {/* Selectable Item Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {filteredItems.map((item) => {
+                  const qty = selectedItems[item.id] || 0;
+                  const itemPayout = Math.round(qty * item.ratePerKg);
+                  const isSelected = qty > 0;
+                  const Icon =
+                    CATEGORY_ICON_MAP[item.category as keyof typeof CATEGORY_ICON_MAP] || Package;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
+                        isSelected
+                          ? 'bg-[#EEF4F0]/80 dark:bg-[#20302A]/80 border-[#1B4332] dark:border-[#40916C]'
+                          : 'bg-[#F7FAF8] dark:bg-[#0F1714] border-[#E2E8E5] dark:border-[#263630]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                            isSelected
+                              ? 'bg-[#1B4332] dark:bg-[#40916C] text-white dark:text-[#0F1714]'
+                              : 'bg-white dark:bg-[#182420] text-[#1B4332] dark:text-[#40916C] border border-[#E2E8E5] dark:border-[#263630]'
+                          }`}
                         >
-                          View rate card
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* 1-Tap Household Presets */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      {[
-                        {
-                          id: 'monthly-raddi',
-                          title: 'Monthly Raddi',
-                          desc: '12 kg News + 6 kg Cartons',
-                          items: { 'paper-newspaper': 12, 'cardboard-carton': 6 },
-                        },
-                        {
-                          id: 'move-out',
-                          title: 'Move-Out Cartons',
-                          desc: '20 kg Boxes + 6 kg Books',
-                          items: { 'cardboard-carton': 20, 'paper-books': 6 },
-                        },
-                        {
-                          id: 'kitchen-mix',
-                          title: 'Kitchen & Bottles',
-                          desc: '5 kg PET + 5 kg Iron + 4 kg Glass',
-                          items: { 'plastic-pet': 5, 'metal-iron': 5, 'glass-bottles': 4 },
-                        },
-                      ].map((preset) => (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => {
-                            soundFx.playClick();
-                            setSelectedItems(preset.items);
-                          }}
-                          className="min-h-[64px] p-4 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-[#F7FAF8] dark:bg-[#0F1714] hover:border-[#1B4332] dark:hover:border-[#40916C] text-left transition-colors cursor-pointer"
-                        >
-                          <div className="text-sm font-semibold text-[#1E293B] dark:text-[#F1F5F3]">
-                            {preset.title}
-                          </div>
-                          <div className="text-sm text-[#52635C] dark:text-[#94A39E] mt-1">
-                            {preset.desc}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-
-                    <FoldSpecTabs
-                      layoutGroupId="pickup-cat-filter"
-                      value={categoryFilter}
-                      onChange={setCategoryFilter}
-                      options={categories}
-                    />
-
-                    {/* Selectable Item Cards */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {filteredItems.map((item) => {
-                        const qty = selectedItems[item.id] || 0;
-                        const itemPayout = Math.round(qty * item.ratePerKg);
-                        const isSelected = qty > 0;
-                        const Icon =
-                          CATEGORY_ICON_MAP[item.category as keyof typeof CATEGORY_ICON_MAP] ||
-                          Package;
-
-                        return (
-                          <div
-                            key={item.id}
-                            className={`rounded-2xl border p-4 flex flex-col justify-between gap-4 transition-colors ${
-                              isSelected
-                                ? 'bg-[#EEF4F0]/80 dark:bg-[#20302A]/80 border-[#1B4332] dark:border-[#40916C]'
-                                : 'bg-[#F7FAF8] dark:bg-[#0F1714] border-[#E2E8E5] dark:border-[#263630]'
-                            }`}
-                          >
-                            <div className="flex items-start gap-3">
-                              <div
-                                className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
-                                  isSelected
-                                    ? 'bg-[#1B4332] dark:bg-[#40916C] text-white dark:text-[#0F1714]'
-                                    : 'bg-white dark:bg-[#182420] text-[#1B4332] dark:text-[#40916C] border border-[#E2E8E5] dark:border-[#263630]'
-                                }`}
-                              >
-                                <Icon className="w-5 h-5" />
-                              </div>
-
-                              <div className="min-w-0 flex-1">
-                                <div className="font-semibold text-sm text-[#1E293B] dark:text-[#F1F5F3] leading-snug">
-                                  {item.name}
-                                </div>
-                                <div className="text-sm text-[#52635C] dark:text-[#94A39E] mt-1 flex flex-wrap items-center gap-2">
-                                  <span className="font-data font-bold text-[#1B4332] dark:text-[#40916C]">
-                                    ₹{item.ratePerKg}/kg
-                                  </span>
-                                  <span aria-hidden="true">·</span>
-                                  <span>{item.demandLevel} demand</span>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#E2E8E5]/70 dark:border-[#263630]">
-                              <span className="font-data text-sm font-semibold text-[#1B4332] dark:text-[#40916C]">
-                                {isSelected ? `+₹${itemPayout}` : 'Tap + to add'}
-                              </span>
-
-                              <div className="flex items-center gap-2 shrink-0">
-                                <button
-                                  type="button"
-                                  aria-label={`Decrease ${item.name} weight`}
-                                  onClick={() => adjustWeight(item.id, -1)}
-                                  className="w-11 h-11 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#182420] hover:bg-[#EEF4F0] dark:hover:bg-[#20302A] flex items-center justify-center text-[#1E293B] dark:text-[#F1F5F3] cursor-pointer"
-                                >
-                                  <Minus className="w-4 h-4" />
-                                </button>
-                                <span className="w-14 text-center font-data text-sm font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-                                  {qty} kg
-                                </span>
-                                <button
-                                  type="button"
-                                  aria-label={`Increase ${item.name} weight`}
-                                  onClick={() => adjustWeight(item.id, 2)}
-                                  className="w-11 h-11 rounded-xl border border-[#1B4332]/25 dark:border-[#40916C]/35 bg-white dark:bg-[#182420] hover:bg-[#EEF4F0] dark:hover:bg-[#20302A] flex items-center justify-center text-[#1B4332] dark:text-[#40916C] cursor-pointer"
-                                >
-                                  <Plus className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Minimum Pickup Value Gate (< ₹250) */}
-                    {feeBreakdown.isBelowMinimum && (
-                      <div className="rounded-2xl border border-[#1B4332]/25 dark:border-[#40916C]/35 bg-[#EEF4F0] dark:bg-[#14201C] p-6 space-y-4">
-                        <div className="flex items-start gap-3">
-                          <AlertCircle className="w-5 h-5 text-[#1B4332] dark:text-[#40916C] shrink-0 mt-0.5" />
-                          <div className="space-y-1">
-                            <h3 className="text-base font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-                              Estimated value is ₹{Math.round(totalPayout)} (under ₹
-                              {ECONOMICS_CONFIG.minPickupValueInr} free-pickup minimum)
-                            </h3>
-                            <p className="text-sm text-[#52635C] dark:text-[#94A39E]">
-                              Add ₹{feeBreakdown.shortfallInr} more scrap for free doorstep collection, or choose an option below:
-                            </p>
-                          </div>
+                          <Icon className="w-5 h-5" />
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-3">
-                          <button
-                            type="button"
-                            id="btn-waitlist-when-more"
-                            onClick={handleSaveWaitlistWhenMore}
-                            className={SURFACE.outlineCta}
-                          >
-                            <BellRing className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
-                            <span>We&apos;ll collect when you have more</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            id="btn-add-small-pickup-fee"
-                            onClick={handleAcceptSmallFeeAndContinue}
-                            className={SURFACE.primaryCta}
-                          >
-                            {acceptSmallPickupFee ? (
-                              <>
-                                <Check className="w-4 h-4" />
-                                <span>₹{ECONOMICS_CONFIG.smallPickupFeeInr} Pickup Fee Added</span>
-                              </>
-                            ) : (
-                              <>
-                                <span>
-                                  Add ₹{ECONOMICS_CONFIG.smallPickupFeeInr} pickup fee &amp; continue
-                                </span>
-                                <ArrowRight className="w-4 h-4" />
-                              </>
-                            )}
-                          </button>
-                        </div>
-
-                        {waitlistSavedMessage && (
-                          <div className="p-4 rounded-xl bg-white dark:bg-[#182420] border border-[#1B4332]/25 text-sm font-medium text-[#1B4332] dark:text-[#95D5B2]">
-                            {waitlistSavedMessage}
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-sm text-[#1E293B] dark:text-[#F1F5F3] leading-snug">
+                            {item.name}
                           </div>
-                        )}
+                          <div className="text-xs text-[#52635C] dark:text-[#94A39E] mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <span className="font-data font-bold text-[#D97706] dark:text-[#FBBF24]">
+                              ₹{item.ratePerKg}/kg
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>{item.demandLevel} demand</span>
+                          </div>
+                        </div>
                       </div>
-                    )}
 
-                    <div className="pt-2 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundFx.playClick();
-                          setStep('2');
-                        }}
-                        className={SURFACE.primaryCta}
-                      >
-                        <span>Continue to Pick your slot</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-
-                {step === '2' && (
-                  <motion.div
-                    key="step-2"
-                    initial={staticMode ? { opacity: 0 } : { opacity: 0, y: 12 }}
-                    animate={staticMode ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                    exit={staticMode ? { opacity: 0 } : { opacity: 0, y: -12 }}
-                    transition={{ duration: staticMode ? 0.14 : 0.28, ease: MOTION_CONFIG.ease }}
-                    className="space-y-8"
-                  >
-                    <h2 className="font-display text-2xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-                      2. Pick your slot
-                    </h2>
-
-                    {/* Fixed Weekly Collection Day by Society */}
-                    <div className="p-6 rounded-2xl bg-[#EEF4F0] dark:bg-[#0F1714] border border-[#1B4332]/20 dark:border-[#40916C]/30 space-y-4">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <label
-                          htmlFor="select-society-schedule"
-                          className="text-sm font-semibold text-[#1B4332] dark:text-[#95D5B2] flex items-center gap-2"
-                        >
-                          <Building2 className="w-4 h-4" />
-                          <span>Your Apartment Society / Zone ({selectedCityName})</span>
-                        </label>
-                        <span className="text-sm font-semibold text-[#1B4332] dark:text-[#40916C]">
-                          Next ReScrap day in your building: {societyWeeklyDay} (
-                          {nextBuildingDayInfo.formattedDate})
+                      <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#E2E8E5]/70 dark:border-[#263630]">
+                        <span className="font-data text-xs font-semibold text-[#D97706] dark:text-[#FBBF24]">
+                          {isSelected ? `+₹${itemPayout}` : 'Tap + to add'}
                         </span>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            aria-label={`Decrease ${item.name} weight`}
+                            onClick={() => adjustWeight(item.id, -1)}
+                            className="w-10 h-10 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#182420] hover:bg-[#EEF4F0] dark:hover:bg-[#20302A] flex items-center justify-center text-[#1E293B] dark:text-[#F1F5F3] cursor-pointer"
+                          >
+                            <Minus className="w-4 h-4" />
+                          </button>
+                          <span className="w-12 text-center font-data text-sm font-bold text-[#1E293B] dark:text-[#F1F5F3]">
+                            {qty} kg
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Increase ${item.name} weight`}
+                            onClick={() => adjustWeight(item.id, 2)}
+                            className="w-10 h-10 rounded-xl border border-[#1B4332]/25 dark:border-[#40916C]/35 bg-white dark:bg-[#182420] hover:bg-[#EEF4F0] dark:hover:bg-[#20302A] flex items-center justify-center text-[#1B4332] dark:text-[#40916C] cursor-pointer"
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
+                    </div>
+                  );
+                })}
+              </div>
 
-                      <select
-                        id="select-society-schedule"
-                        value={selectedSociety.id}
-                        onChange={(e) => handleSelectSociety(e.target.value)}
-                        className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#182420] text-sm font-medium text-[#1E293B] dark:text-[#F1F5F3] focus:outline-none focus:border-[#1B4332] dark:focus:border-[#40916C]"
-                      >
-                        {citySocieties.map((soc) => (
-                          <option key={soc.id} value={soc.id}>
-                            {soc.name} ({soc.area}) — Every {soc.weeklyCollectionDay || soc.collectionDay}
-                          </option>
-                        ))}
-                      </select>
-
-                      <p className="text-sm text-[#52635C] dark:text-[#94A39E]">
-                        We collect from homes in {selectedSociety.name} together every{' '}
-                        <strong className="text-[#1E293B] dark:text-[#F1F5F3]">
-                          {societyWeeklyDay}
-                        </strong>{' '}
-                        to cut trips and keep payouts high.
+              {/* Hard Minimum Booking Floor (Blocks tiny orders < ₹100) */}
+              {feeBreakdown.isBelowHardMinimum && (
+                <div className="rounded-2xl border border-red-300 dark:border-red-900/60 bg-red-50/80 dark:bg-red-950/25 p-5 space-y-2">
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="w-5 h-5 text-[#DC2626] dark:text-[#F87171] shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-bold text-[#991B1B] dark:text-[#FCA5A5]">
+                        Minimum doorstep pickup order is ₹{ECONOMICS_CONFIG.hardMinBookingValueInr}. Add ₹{feeBreakdown.hardMinShortfallInr} more scrap to book.
+                      </h3>
+                      <p className="text-xs sm:text-sm text-[#7F1D1D] dark:text-[#FECACA]/80">
+                        Add more newspapers, cartons, old books, or a small broken appliance below to unlock doorstep pickup.
                       </p>
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <label className="text-sm font-semibold text-[#52635C] dark:text-[#94A39E] flex items-center gap-2">
-                          <Calendar className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
-                          <span>Assigned Building Day</span>
-                        </label>
-                        <div className="min-h-[44px] px-4 py-3 rounded-xl bg-[#1B4332] dark:bg-[#40916C] text-white dark:text-[#0F1714] text-sm font-semibold flex items-center justify-between">
-                          <span>{nextBuildingDayInfo.pickupDateLabel}</span>
-                          <span className="opacity-85">Fixed Weekly</span>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <label className="text-sm font-semibold text-[#52635C] dark:text-[#94A39E]">
-                          Frequency
-                        </label>
-                        <div className="grid grid-cols-3 gap-2">
-                          {[
-                            { id: 'one_time', label: 'One-time' },
-                            { id: 'bi_weekly', label: 'Bi-weekly' },
-                            { id: 'monthly', label: 'Monthly' },
-                          ].map((f) => (
-                            <button
-                              key={f.id}
-                              type="button"
-                              onClick={() => setFrequency(f.id as BookingFrequency)}
-                              className={`min-h-[44px] py-2.5 rounded-xl text-sm font-semibold border cursor-pointer transition-colors ${
-                                frequency === f.id
-                                  ? 'bg-[#1B4332] dark:bg-[#40916C] text-white dark:text-[#0F1714] border-[#1B4332] dark:border-[#40916C]'
-                                  : 'bg-white dark:bg-[#0F1714] text-[#1E293B] dark:text-[#F1F5F3] border-[#E2E8E5] dark:border-[#263630]'
-                              }`}
-                            >
-                              {f.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="text-sm font-semibold text-[#52635C] dark:text-[#94A39E] flex items-center gap-2">
-                          <Clock className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
-                          <span>
-                            Available Slots for {societyWeeklyDay} ({nextBuildingDayInfo.formattedDate})
-                          </span>
-                        </label>
-                        {!isPriorityMember && onNavigateToAccount && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              soundFx.playClick();
-                              onNavigateToAccount();
-                            }}
-                            className="min-h-[44px] text-sm font-semibold text-[#1B4332] dark:text-[#40916C] hover:underline cursor-pointer"
-                          >
-                            Unlock 7–9 AM Priority slot →
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {/* Early-morning priority slots: strictly enforced for active subscribers only */}
-                        {PRIORITY_MORNING_SLOTS.map((slot) => (
-                          <button
-                            key={slot}
-                            type="button"
-                            disabled={!isPriorityMember}
-                            onClick={() => {
-                              if (!isPriorityMember) return;
-                              soundFx.playClick();
-                              setSelectedSlot(slot);
-                            }}
-                            className={`min-h-[48px] px-4 py-3 rounded-xl text-sm font-semibold border text-left transition-colors flex items-center justify-between gap-2 ${
-                              !isPriorityMember
-                                ? 'bg-[#F7FAF8] dark:bg-[#0F1714] text-[#94A39E] border-[#E2E8E5] dark:border-[#263630] opacity-75 cursor-not-allowed'
-                                : selectedSlot === slot
-                                ? 'bg-[#EEF4F0] dark:bg-[#20302A] text-[#1B4332] dark:text-[#95D5B2] border-[#1B4332] dark:border-[#40916C] cursor-pointer'
-                                : 'bg-white dark:bg-[#0F1714] text-[#1E293B] dark:text-[#F1F5F3] border-[#E2E8E5] dark:border-[#263630] cursor-pointer'
-                            }`}
-                          >
-                            <span className="inline-flex items-center gap-2">
-                              {isPriorityMember ? (
-                                <Crown className="w-4 h-4 text-[#1B4332] dark:text-[#40916C] shrink-0" />
-                              ) : (
-                                <Lock className="w-4 h-4 shrink-0" />
-                              )}
-                              <span>{slot}</span>
-                            </span>
-                            <span className="text-sm font-medium shrink-0">
-                              {isPriorityMember ? 'Priority' : 'Subscribers'}
-                            </span>
-                          </button>
-                        ))}
-
-                        {slots.map((slot) => (
-                          <button
-                            key={slot}
-                            type="button"
-                            onClick={() => {
-                              soundFx.playClick();
-                              setSelectedSlot(slot);
-                            }}
-                            className={`min-h-[48px] px-4 py-3 rounded-xl text-sm font-semibold border text-left transition-colors cursor-pointer ${
-                              selectedSlot === slot
-                                ? 'bg-[#EEF4F0] dark:bg-[#20302A] text-[#1B4332] dark:text-[#95D5B2] border-[#1B4332] dark:border-[#40916C]'
-                                : 'bg-white dark:bg-[#0F1714] text-[#1E293B] dark:text-[#F1F5F3] border-[#E2E8E5] dark:border-[#263630]'
-                            }`}
-                          >
-                            {slot}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {savedAddresses.length > 0 && (
-                      <div className="space-y-2">
-                        <label className="text-sm font-semibold text-[#52635C] dark:text-[#94A39E] flex items-center gap-2">
-                          <MapPin className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
-                          <span>Saved Addresses</span>
-                        </label>
-                        <div className="flex flex-wrap gap-2">
-                          {savedAddresses.map((addr) => (
-                            <button
-                              key={addr.id}
-                              type="button"
-                              onClick={() => {
-                                setAddressLine(addr.addressLine);
-                                setLandmark(addr.landmark || '');
-                                setPincode(addr.pincode);
-                              }}
-                              className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-medium border cursor-pointer ${
-                                addressLine === addr.addressLine
-                                  ? 'bg-[#1B4332] dark:bg-[#40916C] text-white dark:text-[#0F1714] border-[#1B4332] dark:border-[#40916C]'
-                                  : 'bg-[#F7FAF8] dark:bg-[#0F1714] text-[#1E293B] dark:text-[#F1F5F3] border-[#E2E8E5] dark:border-[#263630]'
-                              }`}
-                            >
-                              {addr.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-sm font-semibold text-[#52635C] dark:text-[#94A39E] mb-2">
-                          Full Name
-                        </label>
-                        <input
-                          type="text"
-                          value={customerName}
-                          onChange={(e) => setCustomerName(e.target.value)}
-                          className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#0F1714] text-sm text-[#1E293B] dark:text-[#F1F5F3] focus:outline-none focus:border-[#1B4332] dark:focus:border-[#40916C]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-sm font-semibold text-[#52635C] dark:text-[#94A39E] mb-2">
-                          Phone Number
-                        </label>
-                        <input
-                          type="tel"
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
-                          className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#0F1714] text-sm font-data text-[#1E293B] dark:text-[#F1F5F3] focus:outline-none focus:border-[#1B4332] dark:focus:border-[#40916C]"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-[#52635C] dark:text-[#94A39E] mb-2">
-                        Street / Flat / Society
-                      </label>
-                      <input
-                        type="text"
-                        value={addressLine}
-                        onChange={(e) => setAddressLine(e.target.value)}
-                        className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#0F1714] text-sm text-[#1E293B] dark:text-[#F1F5F3] focus:outline-none focus:border-[#1B4332] dark:focus:border-[#40916C]"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-sm font-semibold text-[#52635C] dark:text-[#94A39E] mb-2">
-                          Landmark
-                        </label>
-                        <input
-                          type="text"
-                          value={landmark}
-                          onChange={(e) => setLandmark(e.target.value)}
-                          className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#0F1714] text-sm text-[#1E293B] dark:text-[#F1F5F3] focus:outline-none focus:border-[#1B4332] dark:focus:border-[#40916C]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-sm font-semibold text-[#52635C] dark:text-[#94A39E] mb-2">
-                          Pincode
-                        </label>
-                        <input
-                          type="text"
-                          value={pincode}
-                          onChange={(e) => setPincode(e.target.value)}
-                          className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#0F1714] text-sm font-data text-[#1E293B] dark:text-[#F1F5F3] focus:outline-none focus:border-[#1B4332] dark:focus:border-[#40916C]"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="pt-4 flex items-center justify-between gap-4">
-                      <button
-                        type="button"
-                        onClick={() => setStep('1')}
-                        className={SURFACE.outlineCta}
-                      >
-                        <ArrowLeft className="w-4 h-4" />
-                        <span>Back</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setStep('3')}
-                        className={SURFACE.primaryCta}
-                      >
-                        <span>Continue to Confirm</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-
-                {step === '3' && (
-                  <motion.div
-                    key="step-3"
-                    initial={staticMode ? { opacity: 0 } : { opacity: 0, y: 12 }}
-                    animate={staticMode ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                    exit={staticMode ? { opacity: 0 } : { opacity: 0, y: -12 }}
-                    transition={{ duration: staticMode ? 0.14 : 0.28, ease: MOTION_CONFIG.ease }}
-                    className="space-y-8"
-                  >
-                    <h2 className="font-display text-2xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-                      3. Confirm and get paid
-                    </h2>
-
-                    <div className="divide-y divide-[#E2E8E5] dark:divide-[#263630] text-sm">
-                      <div className="py-4 flex justify-between gap-4">
-                        <span className="text-[#52635C] dark:text-[#94A39E]">Contact</span>
-                        <span className="font-medium text-[#1E293B] dark:text-[#F1F5F3] text-right">
-                          {customerName} · {phone}
-                        </span>
-                      </div>
-                      <div className="py-4 flex justify-between gap-4">
-                        <span className="text-[#52635C] dark:text-[#94A39E]">Address</span>
-                        <span className="font-medium text-[#1E293B] dark:text-[#F1F5F3] text-right max-w-sm">
-                          {addressLine}, {selectedCityName} {pincode}
-                        </span>
-                      </div>
-                      <div className="py-4 flex justify-between gap-4">
-                        <span className="text-[#52635C] dark:text-[#94A39E]">Society</span>
-                        <span className="font-medium text-[#1E293B] dark:text-[#F1F5F3] text-right">
-                          {selectedSociety.name}
-                        </span>
-                      </div>
-                      <div className="py-4 flex justify-between gap-4">
-                        <span className="text-[#52635C] dark:text-[#94A39E]">Building Slot</span>
-                        <span className="font-medium text-[#1E293B] dark:text-[#F1F5F3] text-right">
-                          {nextBuildingDayInfo.pickupDateLabel} · {selectedSlot}
-                        </span>
-                      </div>
-                      <div className="py-4 flex justify-between gap-4">
-                        <span className="text-[#52635C] dark:text-[#94A39E]">Net Estimated UPI Payout</span>
-                        <span className="font-data text-lg font-bold text-[#1B4332] dark:text-[#40916C] text-right">
-                          ₹{feeBreakdown.netPayoutInr}
-                        </span>
-                      </div>
-                      <div className="py-4 flex justify-between gap-4 items-center">
-                        <span className="text-[#52635C] dark:text-[#94A39E]">Gate Notes</span>
-                        <input
-                          type="text"
-                          value={notes}
-                          onChange={(e) => setNotes(e.target.value)}
-                          placeholder="Optional gate/lift instructions"
-                          className="min-h-[44px] text-right border-b border-[#E2E8E5] dark:border-[#263630] bg-transparent focus:border-[#1B4332] dark:focus:border-[#40916C] focus:outline-none text-sm text-[#1E293B] dark:text-[#F1F5F3] w-56 sm:w-64"
-                        />
-                      </div>
-                    </div>
-
-                    {feeBreakdown.isBelowMinimum && !acceptSmallPickupFee && !isPriorityMember && (
-                      <div className="rounded-2xl border border-[#1B4332]/25 dark:border-[#40916C]/35 bg-[#EEF4F0] dark:bg-[#14201C] p-6 space-y-4">
-                        <p className="text-sm font-semibold text-[#1E293B] dark:text-[#F1F5F3]">
-                          Your scrap total is ₹{Math.round(totalPayout)} (below ₹
-                          {ECONOMICS_CONFIG.minPickupValueInr} minimum). Choose how to proceed:
-                        </p>
-                        <div className="flex flex-wrap gap-3">
-                          <button
-                            type="button"
-                            onClick={handleSaveWaitlistWhenMore}
-                            className={SURFACE.outlineCta}
-                          >
-                            We&apos;ll collect when you have more
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setAcceptSmallPickupFee(true)}
-                            className={SURFACE.primaryCta}
-                          >
-                            Add ₹{ECONOMICS_CONFIG.smallPickupFeeInr} pickup fee &amp; continue
-                          </button>
-                        </div>
-                        {waitlistSavedMessage && (
-                          <p className="text-sm font-medium text-[#1B4332] dark:text-[#95D5B2]">
-                            {waitlistSavedMessage}
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="pt-4 flex items-center justify-between gap-4">
-                      <button
-                        type="button"
-                        onClick={() => setStep('2')}
-                        className={SURFACE.outlineCta}
-                      >
-                        <ArrowLeft className="w-4 h-4" />
-                        <span>Edit Slot</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={
-                          isSubmitting ||
-                          (feeBreakdown.isBelowMinimum && !acceptSmallPickupFee && !isPriorityMember)
-                        }
-                        onClick={handleConfirmBooking}
-                        className={`${SURFACE.primaryCta} disabled:opacity-50 disabled:cursor-not-allowed`}
-                      >
-                        <Check className="w-4 h-4" />
-                        <span>{isSubmitting ? 'Confirming...' : 'Confirm Pickup'}</span>
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Collapsed "Extras" Disclosure: High-Value Upsells, Priority Pass, and Fee/Margin Details */}
-            <div className="rounded-2xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] overflow-hidden">
-              <button
-                type="button"
-                id="btn-toggle-booking-extras"
-                aria-expanded={extrasOpen}
-                onClick={() => {
-                  soundFx.playClick();
-                  setExtrasOpen((prev) => !prev);
-                }}
-                className="w-full min-h-[56px] px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F7FAF8] dark:hover:bg-[#14201C] transition-colors cursor-pointer"
-              >
-                <div className="space-y-0.5">
-                  <span className="font-display text-lg font-bold text-[#1E293B] dark:text-[#F1F5F3] block">
-                    Extras
-                  </span>
-                  <span className="text-sm text-[#52635C] dark:text-[#94A39E]">
-                    High-value upsells &amp; AI photo scan, Priority Pass, and full fee breakdown
-                  </span>
-                </div>
-                <ChevronDown
-                  className={`w-5 h-5 text-[#1B4332] dark:text-[#40916C] shrink-0 transition-transform duration-200 ${
-                    extrasOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              {extrasOpen && (
-                <div className="px-6 pb-6 pt-2 border-t border-[#E2E8E5] dark:border-[#263630] space-y-8">
-                  {/* High-value upsell + AI Photo Suggestion */}
-                  <div className="space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <Sparkles className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
-                          <h3 className="font-display text-lg font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-                            Anything else? Add high-value scrap
-                          </h3>
-                        </div>
-                        <p className="text-sm text-[#52635C] dark:text-[#94A39E]">
-                          Old laptops, mixers, copper wire, books, and clothes pay higher rates and help you reach free pickup.
-                        </p>
-                      </div>
-
-                      <div className="shrink-0">
-                        <input
-                          type="file"
-                          ref={fileInputRef}
-                          onChange={handlePhotoFileChange}
-                          accept="image/jpeg,image/png,image/webp"
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          id="btn-ai-upsell-photo"
-                          disabled={isAiAnalyzingPhoto}
-                          onClick={() => {
-                            soundFx.playClick();
-                            fileInputRef.current?.click();
-                          }}
-                          className={`${SURFACE.outlineCta} disabled:opacity-50`}
-                        >
-                          <UploadCloud className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
-                          <span>{isAiAnalyzingPhoto ? 'Analyzing Photo...' : 'Scan Photo with AI'}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {aiSuggestionMessage && (
-                      <div
-                        className={`p-4 rounded-xl border text-sm font-medium flex items-center justify-between gap-3 ${
-                          aiSuggestionTone === 'error'
-                            ? 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900/50 text-[#DC2626] dark:text-[#F87171]'
-                            : 'bg-[#EEF4F0] dark:bg-[#14201C] border-[#1B4332]/25 dark:border-[#40916C]/35 text-[#1B4332] dark:text-[#95D5B2]'
-                        }`}
-                      >
-                        <span>{aiSuggestionMessage}</span>
-                        <button
-                          type="button"
-                          onClick={() => setAiSuggestionMessage(null)}
-                          aria-label="Dismiss AI scan message"
-                          className="min-h-[44px] min-w-[44px] flex items-center justify-center opacity-70 hover:opacity-100 text-sm cursor-pointer shrink-0"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {HIGH_VALUE_UPSELL_ITEMS.map((upsell) => {
-                        const inBasket = (selectedItems[upsell.id] || 0) > 0;
-                        const qty = selectedItems[upsell.id] || 0;
-                        const iconMap: Record<string, typeof Zap> = {
-                          Zap,
-                          Laptop,
-                          Flame,
-                          Tv,
-                          BookOpen,
-                          Shirt,
-                        };
-                        const UpsellIcon = iconMap[upsell.iconName] || Sparkles;
-
-                        return (
-                          <div
-                            key={upsell.id}
-                            className={`p-4 rounded-xl border transition-colors text-left flex flex-col justify-between gap-3 ${
-                              inBasket
-                                ? 'bg-[#EEF4F0] dark:bg-[#1D2B24] border-[#1B4332] dark:border-[#40916C]'
-                                : 'bg-[#F7FAF8] dark:bg-[#0F1714] border-[#E2E8E5] dark:border-[#263630]'
-                            }`}
-                          >
-                            <div className="space-y-2">
-                              <div className="flex items-center justify-between gap-2 text-sm">
-                                <span className="font-semibold text-[#1B4332] dark:text-[#40916C]">
-                                  {upsell.tag}
-                                </span>
-                                <span className="font-data font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-                                  ₹{upsell.ratePerKg}/kg
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <UpsellIcon className="w-4 h-4 text-[#1B4332] dark:text-[#40916C] shrink-0" />
-                                <span className="font-semibold text-sm text-[#1E293B] dark:text-[#F1F5F3] leading-snug">
-                                  {upsell.name}
-                                </span>
-                              </div>
-                              <p className="text-sm text-[#52635C] dark:text-[#94A39E]">
-                                {upsell.reason}
-                              </p>
-                            </div>
-
-                            <div className="flex items-center justify-between gap-2 pt-2">
-                              <span className="text-sm text-[#52635C] dark:text-[#94A39E]">
-                                {inBasket ? `${qty} kg added` : `+${upsell.defaultWeightKg} kg`}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleAddUpsell(upsell)}
-                                className="min-h-[44px] px-4 rounded-xl bg-[#1B4332] hover:bg-[#143326] dark:bg-[#40916C] dark:hover:bg-[#52B788] text-white dark:text-[#0F1714] text-sm font-semibold cursor-pointer transition-colors inline-flex items-center gap-1.5"
-                              >
-                                <Plus className="w-4 h-4" />
-                                <span>{inBasket ? 'Add More' : 'Add'}</span>
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Priority Pass Membership Status */}
-                  <div className="rounded-2xl border border-[#E2E8E5] dark:border-[#263630] bg-[#F7FAF8] dark:bg-[#0F1714] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="flex items-start gap-3">
-                      <Crown className="w-5 h-5 text-[#1B4332] dark:text-[#40916C] shrink-0 mt-0.5" />
-                      <div className="space-y-1">
-                        <div className="font-semibold text-sm text-[#1E293B] dark:text-[#F1F5F3]">
-                          {isPriorityMember
-                            ? `${activeSubscriptionPlan?.name || 'ReScrap Priority Membership'} Active`
-                            : `Priority Pass (from ₹${ECONOMICS_CONFIG.subscriptionPlansInr.basicPriority}/month)`}
-                        </div>
-                        <p className="text-sm text-[#52635C] dark:text-[#94A39E]">
-                          {isPriorityMember
-                            ? `Saved on your account${currentUser?.subscriptionRenewsAt ? ` · Renews ${currentUser.subscriptionRenewsAt}` : ''}. ₹0 pickup fee, 7–9 AM early slots, and monthly PDF reports enabled.`
-                            : `Waives the ₹${ECONOMICS_CONFIG.smallPickupFeeInr} fee on small orders, unlocks 7–9 AM early slots, and includes monthly PDF impact reports.`}
-                        </p>
-                      </div>
-                    </div>
-                    {onNavigateToAccount && (
-                      <button
-                        type="button"
-                        id="btn-manage-priority-pass"
-                        onClick={() => {
-                          soundFx.playClick();
-                          onNavigateToAccount();
-                        }}
-                        className={`${SURFACE.outlineCta} shrink-0`}
-                      >
-                        {isPriorityMember ? 'Manage Plan' : 'Activate in Account'}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Fee & Mandi Benchmark Details */}
-                  <div className="rounded-2xl border border-[#E2E8E5] dark:border-[#263630] bg-[#F7FAF8] dark:bg-[#0F1714] p-6 space-y-3 text-sm">
-                    <h3 className="font-display text-lg font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-                      Fee &amp; price breakdown
-                    </h3>
-                    <div className="flex justify-between gap-4">
-                      <span className="text-[#52635C] dark:text-[#94A39E]">Gross Scrap Value</span>
-                      <span className="font-data font-semibold text-[#1E293B] dark:text-[#F1F5F3]">
-                        ₹{Math.round(totalPayout)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-4">
-                      <span className="text-[#52635C] dark:text-[#94A39E]">Doorstep Pickup Fee</span>
-                      <span className="font-data font-semibold text-[#1B4332] dark:text-[#40916C]">
-                        {isPriorityMember
-                          ? '₹0 (Priority Pass)'
-                          : feeBreakdown.pickupFeeInr > 0
-                          ? `-₹${feeBreakdown.pickupFeeInr} (Order < ₹${ECONOMICS_CONFIG.minPickupValueInr})`
-                          : feeBreakdown.isBelowMinimum
-                          ? `₹${ECONOMICS_CONFIG.smallPickupFeeInr} if continued below ₹${ECONOMICS_CONFIG.minPickupValueInr}`
-                          : 'Free (₹0)'}
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-4">
-                      <span className="text-[#52635C] dark:text-[#94A39E]">
-                        Wholesale mandi benchmark (local recycling market)
-                      </span>
-                      <span className="font-data font-semibold text-[#1E293B] dark:text-[#F1F5F3]">
-                        ₹{pickupMargin.grossWholesaleRevenueInr}
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-4">
-                      <span className="text-[#52635C] dark:text-[#94A39E]">ReScrap Operating Margin</span>
-                      <span className="font-data font-semibold text-[#1B4332] dark:text-[#40916C]">
-                        ₹{pickupMargin.grossMarginInr} ({pickupMargin.grossMarginPct}%)
-                      </span>
-                    </div>
-                    {addedUpsellIds.length > 0 && (
-                      <div className="flex justify-between gap-4">
-                        <span className="text-[#52635C] dark:text-[#94A39E]">High-Value Upsells Added</span>
-                        <span className="font-semibold text-[#1B4332] dark:text-[#40916C]">
-                          {addedUpsellIds.length} item(s)
-                        </span>
-                      </div>
-                    )}
                   </div>
                 </div>
               )}
+
+              {/* Minimum Free Pickup Value Gate (₹100 to free threshold) */}
+              {!feeBreakdown.isBelowHardMinimum && feeBreakdown.isBelowMinimum && (
+                <div className="rounded-2xl border border-[#F59E0B]/40 bg-amber-50/70 dark:bg-amber-950/20 p-5 space-y-4">
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="w-5 h-5 text-[#D97706] dark:text-[#FBBF24] shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-bold text-[#1E293B] dark:text-[#F1F5F3]">
+                        Estimated value is ₹{Math.round(totalPayout)} (under ₹
+                        {feeBreakdown.effectiveFreeThresholdInr} free-pickup minimum)
+                      </h3>
+                      <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E]">
+                        Add ₹{feeBreakdown.shortfallInr} more (e.g. old books or a broken appliance) for a free pickup.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      id="btn-waitlist-when-more"
+                      onClick={handleSaveWaitlistWhenMore}
+                      className={SURFACE.outlineCta}
+                    >
+                      <BellRing className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
+                      <span>We&apos;ll collect when you have more</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      id="btn-add-small-pickup-fee"
+                      onClick={handleAcceptSmallFeeAndContinue}
+                      className={SURFACE.primaryCta}
+                    >
+                      {acceptSmallPickupFee ? (
+                        <>
+                          <Check className="w-4 h-4" />
+                          <span>₹{feeBreakdown.applicableSmallPickupFeeInr} Pickup Fee Added</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>
+                            Add ₹{feeBreakdown.applicableSmallPickupFeeInr} pickup fee &amp; continue
+                          </span>
+                          <ArrowRight className="w-4 h-4" />
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {waitlistSavedMessage && (
+                    <div className="p-3.5 rounded-xl bg-white dark:bg-[#182420] border border-[#1B4332]/25 text-xs sm:text-sm font-medium text-[#1B4332] dark:text-[#95D5B2]">
+                      {waitlistSavedMessage}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 2. "Anything else?" High-Value Upsells + Real Gemini Vision Photo Scan (Always Visible) */}
+            <div className="bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] rounded-2xl p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#D97706] dark:text-[#FBBF24]" />
+                    <h3 className="font-display text-lg sm:text-xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
+                      Anything else? Boost your payout with high-value items
+                    </h3>
+                  </div>
+                  <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E]">
+                    Copper wire, brass utensils, old laptops/appliances, and books pay top doorstep rates — or snap a photo for AI suggestions ({aiDailyLimit} scans/day).
+                  </p>
+                </div>
+
+                <div className="shrink-0">
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={handlePhotoFileChange}
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    id="btn-ai-upsell-photo"
+                    disabled={isAiAnalyzingPhoto}
+                    onClick={() => {
+                      soundFx.playClick();
+                      fileInputRef.current?.click();
+                    }}
+                    className={`${SURFACE.secondaryCta} disabled:opacity-50`}
+                  >
+                    <UploadCloud className="w-4 h-4" />
+                    <span>{isAiAnalyzingPhoto ? 'Analyzing Photo...' : 'Scan Photo with AI'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {aiSuggestionMessage && (
+                <div
+                  className={`p-4 rounded-xl border text-sm font-medium flex items-center justify-between gap-3 ${
+                    aiSuggestionTone === 'error'
+                      ? 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900/50 text-[#DC2626] dark:text-[#F87171]'
+                      : 'bg-[#EEF4F0] dark:bg-[#14201C] border-[#1B4332]/25 dark:border-[#40916C]/35 text-[#1B4332] dark:text-[#95D5B2]'
+                  }`}
+                >
+                  <span>{aiSuggestionMessage}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAiSuggestionMessage(null)}
+                    aria-label="Dismiss AI scan message"
+                    className="min-h-[36px] min-w-[36px] flex items-center justify-center opacity-70 hover:opacity-100 text-sm cursor-pointer shrink-0"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {HIGH_VALUE_UPSELL_ITEMS.map((upsell) => {
+                  const inBasket = (selectedItems[upsell.id] || 0) > 0;
+                  const qty = selectedItems[upsell.id] || 0;
+                  const extraResidentPayoutInr = Math.round(
+                    upsell.ratePerKg * upsell.defaultWeightKg
+                  );
+                  const iconMap: Record<string, typeof Zap> = {
+                    Zap,
+                    Laptop,
+                    Flame,
+                    Tv,
+                    BookOpen,
+                    Shirt,
+                  };
+                  const UpsellIcon = iconMap[upsell.iconName] || Sparkles;
+
+                  return (
+                    <div
+                      key={upsell.id}
+                      className={`p-4 rounded-xl border transition-colors text-left flex flex-col justify-between gap-3 ${
+                        inBasket
+                          ? 'bg-[#EEF4F0] dark:bg-[#1D2B24] border-[#1B4332] dark:border-[#40916C]'
+                          : 'bg-[#F7FAF8] dark:bg-[#0F1714] border-[#E2E8E5] dark:border-[#263630]'
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-[#1B4332] dark:text-[#40916C]">
+                            {upsell.tag}
+                          </span>
+                          <span className="font-data font-bold text-[#D97706] dark:text-[#FBBF24]">
+                            ₹{upsell.ratePerKg}/kg
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <UpsellIcon className="w-4 h-4 text-[#1B4332] dark:text-[#40916C] shrink-0" />
+                          <span className="font-semibold text-sm text-[#1E293B] dark:text-[#F1F5F3] leading-snug">
+                            {upsell.name}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#52635C] dark:text-[#94A39E]">{upsell.reason}</p>
+                        <div className="text-xs font-data font-semibold text-[#1B4332] dark:text-[#4ADE80]">
+                          +₹{extraResidentPayoutInr.toLocaleString('en-IN')} extra payout ({upsell.defaultWeightKg} kg)
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-xs text-[#52635C] dark:text-[#94A39E]">
+                          {inBasket ? `${qty} kg added` : `+${upsell.defaultWeightKg} kg`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleAddUpsell(upsell)}
+                          className="min-h-[38px] px-3.5 rounded-xl bg-[#1B4332] hover:bg-[#143326] dark:bg-[#40916C] dark:hover:bg-[#52B788] text-white dark:text-[#0F1714] text-xs font-semibold cursor-pointer transition-colors inline-flex items-center gap-1"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{inBasket ? 'Add More' : 'Add'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 3. Building Society, Weekly Slot, Priority Pass & Address */}
+            <div
+              id="slot-section"
+              className="scroll-mt-28 bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] rounded-2xl p-5 sm:p-6 space-y-6"
+            >
+              <div>
+                <span className="text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
+                  Step 2
+                </span>
+                <h2 className="font-display text-2xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
+                  Society schedule, slot &amp; address
+                </h2>
+              </div>
+
+              {/* Fixed Weekly Collection Day by Society */}
+              <div className="p-5 rounded-2xl bg-[#EEF4F0] dark:bg-[#0F1714] border border-[#1B4332]/20 dark:border-[#40916C]/30 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <label
+                    htmlFor="select-society-schedule"
+                    className="text-sm font-semibold text-[#1B4332] dark:text-[#95D5B2] flex items-center gap-2"
+                  >
+                    <Building2 className="w-4 h-4" />
+                    <span>Your Apartment Society / Zone ({selectedCityName})</span>
+                  </label>
+                  <span className="text-xs sm:text-sm font-semibold text-[#D97706] dark:text-[#FBBF24]">
+                    Next ReScrap day in your building: {societyWeeklyDay} ({nextBuildingDayInfo.formattedDate})
+                  </span>
+                </div>
+
+                <select
+                  id="select-society-schedule"
+                  value={selectedSociety.id}
+                  onChange={(e) => handleSelectSociety(e.target.value)}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#182420] text-sm font-medium text-[#1E293B] dark:text-[#F1F5F3] focus:outline-none focus:border-[#1B4332] dark:focus:border-[#40916C]"
+                >
+                  {citySocieties.map((soc) => (
+                    <option key={soc.id} value={soc.id}>
+                      {soc.name} ({soc.area}) — Every {soc.weeklyCollectionDay || soc.collectionDay}
+                    </option>
+                  ))}
+                </select>
+
+                <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E]">
+                  We collect from homes in {selectedSociety.name} together every{' '}
+                  <strong className="text-[#1E293B] dark:text-[#F1F5F3]">{societyWeeklyDay}</strong>{' '}
+                  to cut trips and keep payouts high.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-[#52635C] dark:text-[#94A39E] flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
+                    <span>Assigned Building Day</span>
+                  </label>
+                  <div className="min-h-[44px] px-4 py-3 rounded-xl bg-[#1B4332] dark:bg-[#40916C] text-white dark:text-[#0F1714] text-sm font-semibold flex items-center justify-between">
+                    <span>{nextBuildingDayInfo.pickupDateLabel}</span>
+                    <span className="text-xs opacity-85">Fixed Weekly</span>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-[#52635C] dark:text-[#94A39E]">
+                    Frequency
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: 'one_time', label: 'One-time' },
+                      { id: 'bi_weekly', label: 'Bi-weekly' },
+                      { id: 'monthly', label: 'Monthly' },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setFrequency(f.id as BookingFrequency)}
+                        className={`min-h-[44px] py-2.5 rounded-xl text-xs sm:text-sm font-semibold border cursor-pointer transition-colors ${
+                          frequency === f.id
+                            ? 'bg-[#1B4332] dark:bg-[#40916C] text-white dark:text-[#0F1714] border-[#1B4332] dark:border-[#40916C]'
+                            : 'bg-white dark:bg-[#0F1714] text-[#1E293B] dark:text-[#F1F5F3] border-[#E2E8E5] dark:border-[#263630]'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Time Slots + Priority Enforcement */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-[#52635C] dark:text-[#94A39E] flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
+                    <span>
+                      Available Slots for {societyWeeklyDay} ({nextBuildingDayInfo.formattedDate})
+                    </span>
+                  </label>
+                  {!isPriorityMember && onNavigateToAccount && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundFx.playClick();
+                        onNavigateToAccount();
+                      }}
+                      className="text-xs font-semibold text-[#D97706] dark:text-[#FBBF24] hover:underline cursor-pointer"
+                    >
+                      Unlock 7–9 AM Priority slot →
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {PRIORITY_MORNING_SLOTS.map((slot) => (
+                    <button
+                      key={slot}
+                      type="button"
+                      disabled={!isPriorityMember}
+                      onClick={() => {
+                        if (!isPriorityMember) return;
+                        soundFx.playClick();
+                        setSelectedSlot(slot);
+                      }}
+                      className={`min-h-[48px] px-4 py-3 rounded-xl text-sm font-semibold border text-left transition-colors flex items-center justify-between gap-2 ${
+                        !isPriorityMember
+                          ? 'bg-[#F7FAF8] dark:bg-[#0F1714] text-[#94A39E] border-[#E2E8E5] dark:border-[#263630] opacity-75 cursor-not-allowed'
+                          : selectedSlot === slot
+                          ? 'bg-amber-50 dark:bg-amber-950/30 text-[#1E293B] dark:text-[#F1F5F3] border-[#F59E0B] dark:border-[#FBBF24] cursor-pointer'
+                          : 'bg-white dark:bg-[#0F1714] text-[#1E293B] dark:text-[#F1F5F3] border-[#E2E8E5] dark:border-[#263630] cursor-pointer'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        {isPriorityMember ? (
+                          <Crown className="w-4 h-4 text-[#D97706] dark:text-[#FBBF24] shrink-0" />
+                        ) : (
+                          <Lock className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>{slot}</span>
+                      </span>
+                      <span className="text-xs font-semibold text-[#D97706] dark:text-[#FBBF24] shrink-0">
+                        {isPriorityMember ? 'Priority' : 'Subscribers'}
+                      </span>
+                    </button>
+                  ))}
+
+                  {slots.map((slot) => (
+                    <button
+                      key={slot}
+                      type="button"
+                      onClick={() => {
+                        soundFx.playClick();
+                        setSelectedSlot(slot);
+                      }}
+                      className={`min-h-[48px] px-4 py-3 rounded-xl text-sm font-semibold border text-left transition-colors cursor-pointer ${
+                        selectedSlot === slot
+                          ? 'bg-[#EEF4F0] dark:bg-[#20302A] text-[#1B4332] dark:text-[#95D5B2] border-[#1B4332] dark:border-[#40916C]'
+                          : 'bg-white dark:bg-[#0F1714] text-[#1E293B] dark:text-[#F1F5F3] border-[#E2E8E5] dark:border-[#263630]'
+                      }`}
+                    >
+                      {slot}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Priority Pass Card (Always Visible, Linked to Real Plan) */}
+              <div className="rounded-2xl border border-[#F59E0B]/35 bg-amber-50/50 dark:bg-[#14201C] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <Crown className="w-5 h-5 text-[#D97706] dark:text-[#FBBF24] shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <div className="font-semibold text-sm text-[#1E293B] dark:text-[#F1F5F3]">
+                      {isPriorityMember
+                        ? `${activeSubscriptionPlan?.name || 'ReScrap Priority Membership'} Active`
+                        : `Priority Pass (from ₹${ECONOMICS_CONFIG.subscriptionPlansInr.basicPriority}/month)`}
+                    </div>
+                    <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E]">
+                      {isPriorityMember
+                        ? `Saved on your account${currentUser?.subscriptionRenewsAt ? ` · Renews ${currentUser.subscriptionRenewsAt}` : ''}. Lower ₹${ECONOMICS_CONFIG.subscriberMinFreePickupValueInr} free-pickup threshold, discounted ₹${ECONOMICS_CONFIG.subscriberSmallPickupFeeInr} small-order fee (₹20 off), 7–9 AM early slots, and monthly PDF reports enabled.`
+                        : `Lowers your free-pickup threshold to ₹${ECONOMICS_CONFIG.subscriberMinFreePickupValueInr}, gives ₹20 off small-order pickup fees (₹${ECONOMICS_CONFIG.subscriberSmallPickupFeeInr} instead of ₹${ECONOMICS_CONFIG.smallPickupFeeInr}), unlocks 7–9 AM early slots, and includes monthly PDF reports.`}
+                    </p>
+                  </div>
+                </div>
+                {onNavigateToAccount && (
+                  <button
+                    type="button"
+                    id="btn-manage-priority-pass"
+                    onClick={() => {
+                      soundFx.playClick();
+                      onNavigateToAccount();
+                    }}
+                    className={`${SURFACE.outlineCta} shrink-0`}
+                  >
+                    {isPriorityMember ? 'Manage Plan' : 'Activate in Account'}
+                  </button>
+                )}
+              </div>
+
+              {savedAddresses.length > 0 && (
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-[#52635C] dark:text-[#94A39E] flex items-center gap-1.5">
+                    <MapPin className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
+                    <span>Saved Addresses</span>
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {savedAddresses.map((addr) => (
+                      <button
+                        key={addr.id}
+                        type="button"
+                        onClick={() => {
+                          setAddressLine(addr.addressLine);
+                          setLandmark(addr.landmark || '');
+                          setPincode(addr.pincode);
+                        }}
+                        className={`min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-medium border cursor-pointer ${
+                          addressLine === addr.addressLine
+                            ? 'bg-[#1B4332] dark:bg-[#40916C] text-white dark:text-[#0F1714] border-[#1B4332] dark:border-[#40916C]'
+                            : 'bg-[#F7FAF8] dark:bg-[#0F1714] text-[#1E293B] dark:text-[#F1F5F3] border-[#E2E8E5] dark:border-[#263630]'
+                        }`}
+                      >
+                        {addr.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Contact & Address Inputs */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#52635C] dark:text-[#94A39E] mb-1.5">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#0F1714] text-sm text-[#1E293B] dark:text-[#F1F5F3] focus:outline-none focus:border-[#1B4332] dark:focus:border-[#40916C]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#52635C] dark:text-[#94A39E] mb-1.5">
+                    Phone Number
+                  </label>
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#0F1714] text-sm font-data text-[#1E293B] dark:text-[#F1F5F3] focus:outline-none focus:border-[#1B4332] dark:focus:border-[#40916C]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-[#52635C] dark:text-[#94A39E] mb-1.5">
+                  Street / Flat / Society
+                </label>
+                <input
+                  type="text"
+                  value={addressLine}
+                  onChange={(e) => setAddressLine(e.target.value)}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#0F1714] text-sm text-[#1E293B] dark:text-[#F1F5F3] focus:outline-none focus:border-[#1B4332] dark:focus:border-[#40916C]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#52635C] dark:text-[#94A39E] mb-1.5">
+                    Landmark
+                  </label>
+                  <input
+                    type="text"
+                    value={landmark}
+                    onChange={(e) => setLandmark(e.target.value)}
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#0F1714] text-sm text-[#1E293B] dark:text-[#F1F5F3] focus:outline-none focus:border-[#1B4332] dark:focus:border-[#40916C]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#52635C] dark:text-[#94A39E] mb-1.5">
+                    Pincode
+                  </label>
+                  <input
+                    type="text"
+                    value={pincode}
+                    onChange={(e) => setPincode(e.target.value)}
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#0F1714] text-sm font-data text-[#1E293B] dark:text-[#F1F5F3] focus:outline-none focus:border-[#1B4332] dark:focus:border-[#40916C]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#52635C] dark:text-[#94A39E] mb-1.5">
+                    Gate Notes
+                  </label>
+                  <input
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Gate / lift notes"
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#0F1714] text-sm text-[#1E293B] dark:text-[#F1F5F3] focus:outline-none focus:border-[#1B4332] dark:focus:border-[#40916C]"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t border-[#E2E8E5] dark:border-[#263630]">
+                <div className="text-sm text-[#52635C] dark:text-[#94A39E]">
+                  Slot:{' '}
+                  <strong className="text-[#1E293B] dark:text-[#F1F5F3]">
+                    {nextBuildingDayInfo.pickupDateLabel} · {selectedSlot}
+                  </strong>
+                </div>
+                <button
+                  type="button"
+                  disabled={
+                    isSubmitting ||
+                    feeBreakdown.isBelowHardMinimum ||
+                    (feeBreakdown.isBelowMinimum && !acceptSmallPickupFee)
+                  }
+                  onClick={handleConfirmBooking}
+                  className={`${SURFACE.primaryCta} px-6 py-3 text-base disabled:opacity-50 disabled:cursor-not-allowed`}
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{isSubmitting ? 'Confirming...' : 'Confirm Pickup'}</span>
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Sticky Cash Estimate Card */}
+          {/* Sticky Cash Estimate & Full Breakdown Sidebar */}
           <aside className="lg:col-span-4 lg:sticky lg:top-28">
-            <SpotlightSpecCard className="p-6 space-y-6">
+            <SpotlightSpecCard className="p-6 space-y-5">
               <div className="flex items-center justify-between border-b border-[#E2E8E5] dark:border-[#263630] pb-4">
-                <span className="text-sm font-semibold text-[#52635C] dark:text-[#94A39E]">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#52635C] dark:text-[#94A39E]">
                   {feeBreakdown.pickupFeeInr > 0 ? 'Net UPI Payout' : 'Estimated Cash'}
                 </span>
-                <span className="font-data text-3xl font-bold text-[#1B4332] dark:text-[#40916C]">
+                <span className="font-data text-3xl font-bold text-[#D97706] dark:text-[#FBBF24]">
                   <AnimatedCounter value={feeBreakdown.netPayoutInr} prefix="₹" />
                 </span>
               </div>
 
-              <div className="space-y-3 text-sm">
+              <div className="space-y-2.5 text-sm">
                 {selectedList.length === 0 ? (
                   <p className="text-sm text-[#52635C] dark:text-[#94A39E]">No items selected yet.</p>
                 ) : (
@@ -1818,11 +1648,17 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
                 )}
               </div>
 
-              <div className="pt-4 border-t border-[#E2E8E5] dark:border-[#263630] space-y-3 text-sm text-[#52635C] dark:text-[#94A39E]">
+              <div className="pt-4 border-t border-[#E2E8E5] dark:border-[#263630] space-y-2.5 text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E]">
                 <div className="flex justify-between">
                   <span>Estimated Weight</span>
                   <span className="font-data font-semibold text-[#1E293B] dark:text-[#F1F5F3]">
                     <AnimatedCounter value={totalWeight} decimals={1} suffix=" kg" />
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Gross Scrap Value</span>
+                  <span className="font-data font-semibold text-[#1E293B] dark:text-[#F1F5F3]">
+                    ₹{Math.round(totalPayout)}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -1834,12 +1670,14 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
                 <div className="flex justify-between">
                   <span>Pickup Fee</span>
                   <span className="font-semibold text-[#1B4332] dark:text-[#40916C]">
-                    {isPriorityMember
-                      ? '₹0 (Priority)'
+                    {feeBreakdown.isBelowHardMinimum
+                      ? `Min ₹${ECONOMICS_CONFIG.hardMinBookingValueInr}`
                       : feeBreakdown.pickupFeeInr > 0
-                      ? `-₹${feeBreakdown.pickupFeeInr}`
+                      ? `-₹${feeBreakdown.pickupFeeInr}${isPriorityMember ? ' (Priority ₹20 off)' : ''}`
                       : feeBreakdown.isBelowMinimum
-                      ? `₹${ECONOMICS_CONFIG.smallPickupFeeInr} (< ₹${ECONOMICS_CONFIG.minPickupValueInr})`
+                      ? `₹${feeBreakdown.applicableSmallPickupFeeInr} (< ₹${feeBreakdown.effectiveFreeThresholdInr})`
+                      : isPriorityMember
+                      ? 'Free (Priority)'
                       : 'Free'}
                   </span>
                 </div>
@@ -1848,10 +1686,121 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
                   <span className="font-medium text-[#1E293B] dark:text-[#F1F5F3]">Instant UPI</span>
                 </div>
               </div>
+
+              {feeBreakdown.isBelowHardMinimum && (
+                <div className="p-3.5 rounded-xl bg-red-50/85 dark:bg-red-950/30 border border-red-300 dark:border-red-900/60 text-xs text-[#991B1B] dark:text-[#FCA5A5] font-medium leading-relaxed">
+                  Minimum doorstep pickup order is ₹{ECONOMICS_CONFIG.hardMinBookingValueInr}. Add{' '}
+                  <strong className="font-data">₹{feeBreakdown.hardMinShortfallInr}</strong> more scrap to book.
+                </div>
+              )}
+
+              {!feeBreakdown.isBelowHardMinimum && feeBreakdown.isBelowMinimum && (
+                <div className="p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/25 border border-[#F59E0B]/35 text-xs text-[#92400E] dark:text-[#FCD34D] leading-relaxed">
+                  Add <strong className="font-data">₹{feeBreakdown.shortfallInr}</strong> more (e.g. old books or a broken appliance) for a free pickup.
+                </div>
+              )}
+
+              {/* Resident-facing extra payout highlight for top high-value add-ons (never internal margin) */}
+              <div className="p-3.5 rounded-xl bg-[#F7FAF8] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630] space-y-2">
+                <div className="text-xs font-semibold text-[#1B4332] dark:text-[#40916C]">
+                  Boost your payout with top-paying items
+                </div>
+                <div className="space-y-1.5">
+                  {HIGH_VALUE_UPSELL_ITEMS.slice(0, 4).map((item) => {
+                    const liveItem = effectiveScrapItems.find((si) => si.id === item.id);
+                    const effectiveRate = liveItem ? liveItem.ratePerKg : item.ratePerKg;
+                    const extraPayout = Math.round(effectiveRate * item.defaultWeightKg);
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="text-[#1E293B] dark:text-[#F1F5F3] truncate">
+                          {item.name.split(' (')[0]}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleAddUpsell(item)}
+                          className="font-data font-semibold text-[#D97706] dark:text-[#FBBF24] hover:underline shrink-0 cursor-pointer"
+                        >
+                          +₹{extraPayout.toLocaleString('en-IN')} ({item.defaultWeightKg} kg)
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={
+                  isSubmitting ||
+                  feeBreakdown.isBelowHardMinimum ||
+                  (feeBreakdown.isBelowMinimum && !acceptSmallPickupFee)
+                }
+                onClick={handleConfirmBooking}
+                className={`${SURFACE.primaryCta} w-full disabled:opacity-50 disabled:cursor-not-allowed`}
+              >
+                <Check className="w-4 h-4" />
+                <span>{isSubmitting ? 'Confirming...' : 'Confirm Pickup'}</span>
+              </button>
             </SpotlightSpecCard>
           </aside>
         </div>
       </section>
+
+      {/* How It Works & Trust Chapters */}
+      <StoryChapter
+        id="how-it-works"
+        label="How Doorstep Pickup Works"
+        title="Verified staff, scheduled routes, zero mess"
+        copy="Every pickup is grouped by building day so our electric vans arrive cleanly and on time."
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          {[
+            {
+              icon: ShieldCheck,
+              title: 'Background-Verified Staff',
+              desc: 'Uniformed executives arrive with a digital gate pass and 4-digit doorstep OTP.',
+            },
+            {
+              icon: Scale,
+              title: 'BIS-Calibrated Digital Scale',
+              desc: 'Live Bluetooth weighing syncs directly to your phone so every 50g is visible.',
+            },
+            {
+              icon: IndianRupee,
+              title: 'Instant UPI Settlement',
+              desc: 'GPay, PhonePe, Paytm, or bank transfer arrives before our collector leaves your gate.',
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <div
+                key={item.title}
+                id={
+                  item.title.includes('Scale')
+                    ? 'smart-weighing'
+                    : item.title.includes('UPI')
+                    ? 'live-payout'
+                    : undefined
+                }
+                className={`${SURFACE.card} p-6 space-y-3`}
+              >
+                <div className="w-11 h-11 rounded-xl bg-[#EEF4F0] dark:bg-[#20302A] text-[#1B4332] dark:text-[#40916C] flex items-center justify-center">
+                  <Icon className="w-5 h-5" />
+                </div>
+                <h3 className="font-display text-lg font-bold text-[#1E293B] dark:text-[#F1F5F3]">
+                  {item.title}
+                </h3>
+                <p className="text-sm text-[#52635C] dark:text-[#94A39E] leading-relaxed">
+                  {item.desc}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </StoryChapter>
 
       {/* FAQ + Final CTA */}
       <PageFaqAndCta
@@ -1872,42 +1821,29 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
       {/* Mobile Sticky Summary Bar positioned above the 64px Mobile Tab Bar */}
       <div className="fixed bottom-20 left-4 right-4 z-30 lg:hidden bg-[#1B4332] dark:bg-[#182420] text-white border border-[#143326] dark:border-[#40916C]/40 rounded-2xl px-4 py-3 shadow-2xl flex items-center justify-between gap-3">
         <div>
-          <div className="text-sm text-white/80">
+          <div className="text-xs text-white/80">
             {totalWeight.toFixed(1)} kg ·{' '}
             {feeBreakdown.pickupFeeInr > 0
               ? `₹${feeBreakdown.pickupFeeInr} Fee`
               : `${societyWeeklyDay}`}
           </div>
-          <div className="font-data tabular-nums text-xl font-bold text-white">
+          <div className="font-data tabular-nums text-xl font-bold text-[#FBBF24]">
             ₹{feeBreakdown.netPayoutInr.toLocaleString('en-IN')}
           </div>
         </div>
-        {step !== '3' ? (
-          <button
-            type="button"
-            onClick={() => {
-              soundFx.playClick();
-              setStep(step === '1' ? '2' : '3');
-            }}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#EEF4F0] text-[#1B4332] dark:bg-[#40916C] dark:text-[#0F1714] text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <span>{step === '1' ? 'Next: Slot' : 'Review'}</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={
-              isSubmitting ||
-              (feeBreakdown.isBelowMinimum && !acceptSmallPickupFee && !isPriorityMember)
-            }
-            onClick={handleConfirmBooking}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-[#EEF4F0] text-[#1B4332] dark:bg-[#40916C] dark:text-[#0F1714] text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            <Check className="w-4 h-4" />
-            <span>{isSubmitting ? 'Confirming...' : 'Confirm'}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          disabled={
+            isSubmitting ||
+            feeBreakdown.isBelowHardMinimum ||
+            (feeBreakdown.isBelowMinimum && !acceptSmallPickupFee)
+          }
+          onClick={handleConfirmBooking}
+          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] dark:bg-[#FBBF24] dark:text-[#0F1714] text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+        >
+          <Check className="w-4 h-4" />
+          <span>{isSubmitting ? 'Confirming...' : 'Confirm Pickup'}</span>
+        </button>
       </div>
     </div>
   );

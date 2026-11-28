@@ -42,13 +42,12 @@ export const PageHero: React.FC<PageHeroProps> = ({
   moreActions,
   className = '',
 }) => {
-  const [moreOpen, setMoreOpen] = useState(false);
   const allStats = extraStats && extraStats.length > 0 ? [stat, ...extraStats] : [stat];
 
   return (
     <section
       id={id}
-      className={`scroll-mt-32 ${SURFACE.card} p-6 sm:p-8 lg:p-12 ${className}`}
+      className={`scroll-mt-32 ${SURFACE.card} p-6 sm:p-8 lg:p-10 ${className}`}
     >
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
         <div className="lg:col-span-7 space-y-4">
@@ -58,59 +57,38 @@ export const PageHero: React.FC<PageHeroProps> = ({
           </h1>
           <p className={`${TYPE_SCALE.body} max-w-2xl`}>{supportText}</p>
           {(actions || moreActions) && (
-            <div className="pt-2 space-y-4">
-              <div className="flex flex-wrap items-center gap-3">
-                {actions}
-                {moreActions && (
-                  <button
-                    type="button"
-                    aria-expanded={moreOpen}
-                    onClick={() => setMoreOpen((prev) => !prev)}
-                    className={SURFACE.outlineCta}
-                  >
-                    <span>More options</span>
-                    <ChevronDown
-                      className={`w-4 h-4 transition-transform duration-200 ${
-                        moreOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                )}
-              </div>
-              {moreActions && moreOpen && (
-                <div className="pt-2 flex flex-wrap items-center gap-3 border-t border-[#E2E8E5] dark:border-[#263630]">
-                  {moreActions}
-                </div>
-              )}
+            <div className="pt-2 flex flex-wrap items-center gap-3">
+              {actions}
+              {moreActions}
             </div>
           )}
         </div>
 
         <div
-          className={`lg:col-span-5 grid gap-4 ${
+          className={`lg:col-span-5 grid gap-3 ${
             allStats.length > 1 ? 'grid-cols-1 sm:grid-cols-3 lg:grid-cols-1' : 'grid-cols-1'
           }`}
         >
           {allStats.map((item, idx) => (
             <div
               key={item.label}
-              className={`rounded-2xl p-6 border ${
+              className={`rounded-2xl p-5 border ${
                 idx === 0
                   ? 'bg-[#1B4332] dark:bg-[#14201C] border-[#1B4332] dark:border-[#263630] text-white'
                   : 'bg-[#EEF4F0] dark:bg-[#0F1714] border-[#E2E8E5] dark:border-[#263630] text-[#1E293B] dark:text-[#F1F5F3]'
               }`}
             >
               <p
-                className={`text-sm font-semibold ${
-                  idx === 0 ? 'text-white/80' : 'text-[#52635C] dark:text-[#94A39E]'
+                className={`text-xs font-semibold uppercase tracking-wider ${
+                  idx === 0 ? 'text-white/75' : 'text-[#52635C] dark:text-[#94A39E]'
                 }`}
               >
                 {item.label}
               </p>
               <div
-                className={`font-data tabular-nums font-bold mt-2 ${
+                className={`font-data tabular-nums font-bold mt-1.5 ${
                   allStats.length > 1 ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl'
-                } ${idx === 0 ? 'text-white' : 'text-[#1B4332] dark:text-[#40916C]'}`}
+                } ${idx === 0 ? 'text-[#FBBF24]' : 'text-[#1B4332] dark:text-[#40916C]'}`}
               >
                 <CountUp
                   value={item.value}
@@ -122,8 +100,8 @@ export const PageHero: React.FC<PageHeroProps> = ({
               </div>
               {item.note && (
                 <p
-                  className={`text-sm mt-2 ${
-                    idx === 0 ? 'text-white/80' : 'text-[#52635C] dark:text-[#94A39E]'
+                  className={`text-xs mt-1.5 ${
+                    idx === 0 ? 'text-white/75' : 'text-[#52635C] dark:text-[#94A39E]'
                   }`}
                 >
                   {item.note}
@@ -284,9 +262,9 @@ export const PageFaqAndCta: React.FC<PageFaqAndCtaProps> = ({
 
       <Reveal delay={0.05}>
         <div className="rounded-3xl bg-[#1B4332] dark:bg-[#14201C] border border-[#1B4332] dark:border-[#263630] p-8 sm:p-12 text-white flex flex-col md:flex-row md:items-center justify-between gap-8">
-          <div className="space-y-3 max-w-xl">
+          <div className="space-y-2.5 max-w-xl">
             {cta.kicker && (
-              <p className="text-sm font-semibold text-[#95D5B2]">
+              <p className="text-xs font-semibold uppercase tracking-widest text-[#FBBF24]">
                 {cta.kicker}
               </p>
             )}
@@ -296,12 +274,12 @@ export const PageFaqAndCta: React.FC<PageFaqAndCtaProps> = ({
             <p className="text-sm sm:text-base text-white/85 leading-relaxed">{cta.copy}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 shrink-0">
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
             {cta.secondaryLabel && cta.onSecondaryAction && (
               <button
                 type="button"
                 onClick={cta.onSecondaryAction}
-                className="min-h-[44px] px-5 py-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-sm transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-sm transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
                 {cta.secondaryLabel}
               </button>
@@ -309,7 +287,7 @@ export const PageFaqAndCta: React.FC<PageFaqAndCtaProps> = ({
             <button
               type="button"
               onClick={cta.onAction}
-              className="min-h-[44px] px-6 py-3 rounded-xl bg-white hover:bg-[#EEF4F0] text-[#1B4332] dark:bg-[#40916C] dark:hover:bg-[#52B788] dark:text-[#0F1714] font-semibold text-sm sm:text-base inline-flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] dark:bg-[#FBBF24] dark:hover:bg-[#F59E0B] dark:text-[#0F1714] font-semibold text-sm sm:text-base inline-flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               <span>{cta.buttonLabel}</span>
               <ArrowRight className="w-4 h-4" />

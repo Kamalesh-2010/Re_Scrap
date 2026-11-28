@@ -26,7 +26,7 @@ export interface UserProfile {
   ecoPoints?: number;
   totalEarnings?: number;
   totalWeightSoldKg?: number;
-  // Phase 2 Subscription (₹49-99/mo priority & impact)
+  // Phase 2 Subscription (monthly priority & family plans configured in economicsConfig)
   subscriptionPlan?: 'none' | 'priority_49' | 'gold_99';
   subscriptionActive?: boolean;
   subscriptionRenewsAt?: string;

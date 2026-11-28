@@ -114,20 +114,22 @@ export const MoreToolsPage: React.FC<MoreToolsPageProps> = ({
   ];
 
   return (
-    <div className="max-w-5xl mx-auto pt-4 pb-24 lg:pb-16 space-y-16">
-      {/* Page Hero */}
-      <PageHero
-        id="overview"
-        eyebrow={`Household Tools · ${cityName}`}
-        title="Helpful tools for every pickup"
-        supportText="Scan scrap by photo, speak in your language, locate 24/7 bins, or open society RWA (Residents Welfare Association) reports."
-        stat={{
-          label: 'Available Tools',
-          value: tools.length,
-          suffix: ' tools',
-          note: `${priceAlertsCount} active price alerts in ${cityName}`,
-        }}
-        actions={
+    <div className="max-w-6xl mx-auto pt-6 pb-24 lg:pb-16 space-y-8">
+      {/* Compact Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E2E8E5] dark:border-[#263630] pb-6">
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
+            Household Tools · {cityName}
+          </p>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
+            More Tools &amp; Utilities
+          </h1>
+          <p className="text-sm sm:text-base text-[#52635C] dark:text-[#94A39E] max-w-2xl">
+            Scan scrap by photo, speak in your language, locate 24/7 bins, or open society RWA (Residents Welfare Association) reports.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={() => onNavigate('home')}
@@ -136,132 +138,98 @@ export const MoreToolsPage: React.FC<MoreToolsPageProps> = ({
             <span>Book a pickup</span>
             <ArrowRight className="w-4 h-4" />
           </button>
-        }
-        moreActions={
-          <>
-            <button
-              type="button"
-              onClick={() => onNavigate('collector')}
-              className={SURFACE.outlineCta}
-            >
-              <Truck className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
-              <span>Track live pickup</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenGreenPassbook}
-              className={SURFACE.outlineCta}
-            >
-              <BookOpen className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
-              <span>Green Passbook</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenPriceAlerts}
-              className={SURFACE.outlineCta}
-            >
-              <Bell className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
-              <span>Price Alerts ({priceAlertsCount})</span>
-            </button>
-          </>
-        }
-      />
-
-      {/* Section 1: Quick Access */}
-      <StoryChapter
-        id="quick-access"
-        label="Quick Access"
-        title="Track active pickups or open your passbook"
-        copy="Check live digital weighing on active pickups, or view saved receipts and certificates."
-      >
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <button
             type="button"
-            onClick={() => onNavigate('collector')}
-            className={`${SURFACE.interactiveCard} p-6 flex items-center justify-between gap-4 text-left min-h-[88px] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4332] dark:focus-visible:outline-[#40916C]`}
+            onClick={onOpenPriceAlerts}
+            className={SURFACE.outlineCta}
           >
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[#EEF4F0] dark:bg-[#20302A] text-[#1B4332] dark:text-[#40916C] flex items-center justify-center shrink-0">
-                <Truck className="w-6 h-6" />
-              </div>
-              <div className="min-w-0 space-y-1">
-                <p className="font-display font-bold text-lg text-[#1E293B] dark:text-[#F1F5F3]">
-                  {activeBooking ? 'Track live pickup & weighing' : 'Pickup tracking & scale view'}
-                </p>
-                <p className="text-sm text-[#52635C] dark:text-[#94A39E] truncate">
-                  {activeBooking
-                    ? `Pickup #${activeBooking.id} · ${activeBooking.slot}`
-                    : 'See live collector arrival and digital scale readings.'}
-                </p>
-              </div>
-            </div>
-            <ArrowRight className="w-5 h-5 text-[#1B4332] dark:text-[#40916C] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenGreenPassbook}
-            className={`${SURFACE.interactiveCard} p-6 flex items-center justify-between gap-4 text-left min-h-[88px] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4332] dark:focus-visible:outline-[#40916C]`}
-          >
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[#EEF4F0] dark:bg-[#20302A] text-[#1B4332] dark:text-[#40916C] flex items-center justify-center shrink-0">
-                <BookOpen className="w-6 h-6" />
-              </div>
-              <div className="min-w-0 space-y-1">
-                <p className="font-display font-bold text-lg text-[#1E293B] dark:text-[#F1F5F3]">
-                  Green Passbook
-                </p>
-                <p className="text-sm text-[#52635C] dark:text-[#94A39E] truncate">
-                  View your saved recycling certificates and payout history.
-                </p>
-              </div>
-            </div>
-            <ArrowRight className="w-5 h-5 text-[#1B4332] dark:text-[#40916C] shrink-0" />
+            <Bell className="w-4 h-4 text-[#D97706] dark:text-[#FBBF24]" />
+            <span>Price Alerts ({priceAlertsCount})</span>
           </button>
         </div>
-      </StoryChapter>
+      </div>
 
-      {/* Section 2: All Household & Society Tools */}
-      <StoryChapter
-        id="all-tools"
-        label="All Tools"
-        title="Scan, check prices, and manage society drives"
-        copy="Everything you need for home pickups and housing society RWA (Residents Welfare Association) programs."
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {tools.map((tool, index) => {
-            const Icon = tool.icon;
-            return (
-              <Reveal key={tool.id} delay={Math.min(index * 0.03, 0.15)}>
-                <button
-                  type="button"
-                  onClick={tool.onClick}
-                  className={`${SURFACE.interactiveCard} w-full h-full min-h-[176px] p-6 flex flex-col justify-between text-left cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4332] dark:focus-visible:outline-[#40916C]`}
-                >
-                  <div className="space-y-4">
-                    <div className="w-11 h-11 rounded-xl flex items-center justify-center text-[#1B4332] dark:text-[#40916C] bg-[#EEF4F0] dark:bg-[#20302A]">
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <div className="space-y-1">
-                      <h3 className="font-display text-lg font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-                        {tool.title}
-                      </h3>
-                      <p className="text-sm text-[#52635C] dark:text-[#94A39E] leading-relaxed">
-                        {tool.description}
-                      </p>
-                    </div>
-                  </div>
+      {/* Quick Access Row: Live Pickup + Green Passbook */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <button
+          type="button"
+          onClick={() => onNavigate('collector')}
+          className={`${SURFACE.interactiveCard} p-5 flex items-center justify-between gap-4 text-left min-h-[84px] cursor-pointer`}
+        >
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-[#D97706] dark:text-[#FBBF24] flex items-center justify-center shrink-0">
+              <Truck className="w-6 h-6" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <p className="font-display font-bold text-base sm:text-lg text-[#1E293B] dark:text-[#F1F5F3]">
+                {activeBooking ? 'Track live pickup & weighing' : 'Pickup tracking & scale view'}
+              </p>
+              <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E] truncate">
+                {activeBooking
+                  ? `Pickup #${activeBooking.id} · ${activeBooking.slot}`
+                  : 'See live collector arrival and digital scale readings.'}
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="w-5 h-5 text-[#1B4332] dark:text-[#40916C] shrink-0" />
+        </button>
 
-                  <div className="pt-4 flex items-center gap-2 text-sm font-semibold text-[#1B4332] dark:text-[#40916C]">
-                    <span>Open tool</span>
-                    <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-1" />
+        <button
+          type="button"
+          onClick={onOpenGreenPassbook}
+          className={`${SURFACE.interactiveCard} p-5 flex items-center justify-between gap-4 text-left min-h-[84px] cursor-pointer`}
+        >
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-12 h-12 rounded-xl bg-[#EEF4F0] dark:bg-[#20302A] text-[#1B4332] dark:text-[#40916C] flex items-center justify-center shrink-0">
+              <BookOpen className="w-6 h-6" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <p className="font-display font-bold text-base sm:text-lg text-[#1E293B] dark:text-[#F1F5F3]">
+                Green Passbook
+              </p>
+              <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E] truncate">
+                View your saved recycling certificates and payout history.
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="w-5 h-5 text-[#1B4332] dark:text-[#40916C] shrink-0" />
+        </button>
+      </div>
+
+      {/* Tools Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        {tools.map((tool, index) => {
+          const Icon = tool.icon;
+          return (
+            <Reveal key={tool.id} delay={Math.min(index * 0.03, 0.15)}>
+              <button
+                type="button"
+                onClick={tool.onClick}
+                className={`${SURFACE.interactiveCard} w-full h-full min-h-[168px] p-5 sm:p-6 flex flex-col justify-between text-left cursor-pointer group`}
+              >
+                <div className="space-y-3.5">
+                  <div className="w-11 h-11 rounded-xl flex items-center justify-center text-[#1B4332] dark:text-[#40916C] bg-[#EEF4F0] dark:bg-[#20302A]">
+                    <Icon className="w-5 h-5" />
                   </div>
-                </button>
-              </Reveal>
-            );
-          })}
-        </div>
-      </StoryChapter>
+                  <div className="space-y-1">
+                    <h2 className="font-display text-lg font-bold text-[#1E293B] dark:text-[#F1F5F3]">
+                      {tool.title}
+                    </h2>
+                    <p className="text-sm text-[#52635C] dark:text-[#94A39E] leading-relaxed">
+                      {tool.description}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pt-4 flex items-center gap-2 text-sm font-semibold text-[#1B4332] dark:text-[#40916C]">
+                  <span>Open tool</span>
+                  <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-1" />
+                </div>
+              </button>
+            </Reveal>
+          );
+        })}
+      </div>
     </div>
   );
 };

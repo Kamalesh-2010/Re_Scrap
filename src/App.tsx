@@ -68,6 +68,8 @@ import {
   saveSocietyDriveToFirestore,
   pledgeToSocietyDriveInFirestore,
   updateUserPointsInFirestore,
+  subscribeToMandiRates,
+  saveDailyMandiRatesToFirestore,
   logOutUser,
 } from './lib/firebase';
 import {
@@ -106,6 +108,7 @@ import {
   calculatePickupMargin,
   type SocietySchedule,
   type PartnerPayModel,
+  type MandiRateRecord,
 } from './config/economicsConfig';
 
 const INITIAL_PRICE_ALERTS: PriceAlertSubscription[] = [
@@ -216,6 +219,7 @@ export default function App() {
   const [portalRole, setPortalRole] = useState<PortalRole>('resident');
   const [societies, setSocieties] = useState<SocietySchedule[]>(SOCIETY_SCHEDULES);
   const [societiesSource, setSocietiesSource] = useState<'firestore' | 'fallback'>('fallback');
+  const [liveMandiRates, setLiveMandiRates] = useState<MandiRateRecord | null>(null);
   const [userBookings, setUserBookings] = useState<Booking[]>([]);
   const [allBookings, setAllBookings] = useState<Booking[]>([]);
   const [staffRole, setStaffRole] = useState<{ isAdmin: boolean; isPartner: boolean }>({
@@ -452,6 +456,33 @@ export default function App() {
     );
     return () => unsubSocieties();
   }, []);
+
+  // Subscribe to Firestore daily mandi rates so admin updates reflect live across Admin & Resident views
+  useEffect(() => {
+    const unsubRates = subscribeToMandiRates(
+      (record) => {
+        setLiveMandiRates(record);
+      },
+      (err) => {
+        console.warn('Daily mandi rates stream unavailable, using config defaults:', err);
+      }
+    );
+    return () => unsubRates();
+  }, []);
+
+  const effectiveRatesMap = useMemo(() => {
+    return {
+      ...(liveMandiRates?.householdRates || {}),
+      ...customRatesMap,
+    };
+  }, [liveMandiRates, customRatesMap]);
+
+  const handleSaveDailyMandiRates = async (
+    record: Omit<MandiRateRecord, 'id' | 'updatedAt'>
+  ) => {
+    const saved = await saveDailyMandiRatesToFirestore(record);
+    setLiveMandiRates(saved);
+  };
 
   useEffect(() => {
     let unsubBookings: (() => void) | null = null;
@@ -1448,6 +1479,8 @@ export default function App() {
                   currentUser={user}
                   onNavigateToAccount={() => setActiveView('account')}
                   onRequireAuth={() => setIsAuthModalOpen(true)}
+                  householdRateOverrides={liveMandiRates?.householdRates}
+                  wholesaleRateOverrides={liveMandiRates?.wholesaleRates}
                 />
               )}
 
@@ -1461,7 +1494,7 @@ export default function App() {
                     setIsPriceAlertModalOpen(true);
                   }}
                   onOpenAlertsDrawer={() => setIsPriceAlertsDrawerOpen(true)}
-                  currentRatesMap={customRatesMap}
+                  currentRatesMap={effectiveRatesMap}
                   onSimulateFluctuation={handleSimulateMarketFluctuation}
                   onOpenEwasteModal={() => setIsEwasteModalOpen(true)}
                   onOpenDropBoxModal={() => setIsDropBoxModalOpen(true)}
@@ -1651,6 +1684,10 @@ export default function App() {
                     bookings={allBookings.length > 0 ? allBookings : userBookings}
                     societies={societies}
                     isAdminUser={staffRole.isAdmin}
+                    liveMandiRates={liveMandiRates}
+                    onSaveDailyMandiRates={handleSaveDailyMandiRates}
+                    currentCityName={currentCity.name}
+                    adminEmail={user?.email}
                     onUpdateSocietyEconomics={handleUpdateSocietyEconomics}
                     onNavigateToBooking={() => setActiveView('home')}
                     onNavigateToSociety={() => setActiveView('society')}
