@@ -43,6 +43,8 @@ interface AccountPageProps {
   portalRole: PortalRole;
   userBookings?: Booking[];
   impactStats?: ImpactStats;
+  isUnverifiedEmail?: boolean;
+  onOpenVerifyEmail?: () => void;
   onSubscriptionUpdated?: (
     plan: 'none' | 'priority_49' | 'gold_99',
     active: boolean,
@@ -65,6 +67,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   portalRole,
   userBookings = [],
   impactStats,
+  isUnverifiedEmail = false,
+  onOpenVerifyEmail,
   onSubscriptionUpdated,
   onToggleTheme,
   onOpenAuth,
@@ -190,7 +194,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     );
   };
 
-  const roleOptions: { id: PortalRole; label: string; help: string }[] = [
+  const allRoleOptions: { id: PortalRole; label: string; help: string }[] = [
     { id: 'resident', label: 'Homeowner', help: 'Book pickups and check prices' },
     { id: 'collector', label: 'Collector', help: 'View route stops and scale tools' },
     {
@@ -200,6 +204,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     },
     { id: 'admin', label: 'Admin Economics', help: 'Margins, partner pay, and society fees' },
   ];
+  const roleOptions = isUnverifiedEmail
+    ? allRoleOptions.filter((r) => r.id !== 'collector' && r.id !== 'admin')
+    : allRoleOptions;
 
   const pointsTotal = currentUser?.ecoPoints ?? walletPoints ?? 0;
 
@@ -291,6 +298,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       {pointsTotal.toLocaleString('en-IN')} pts
                     </span>
                   </div>
+                  {auth.currentUser?.uid && (
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#E2E8E5] dark:border-[#263630]">
+                      <span className="text-xs text-[#52635C] dark:text-[#94A39E]">Firebase UID</span>
+                      <span className="font-data text-xs font-semibold text-[#1E293B] dark:text-[#F1F5F3] select-all">
+                        {auth.currentUser.uid}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -604,6 +619,23 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             <span>Active: {roleOptions.find((r) => r.id === portalRole)?.label || portalRole}</span>
           </div>
         </div>
+
+        {isUnverifiedEmail && (
+          <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
+            <span>
+              Partner (Collector) and Admin views stay hidden until your email address is verified.
+            </span>
+            {onOpenVerifyEmail && (
+              <button
+                type="button"
+                onClick={onOpenVerifyEmail}
+                className="px-3 py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] font-semibold cursor-pointer shrink-0"
+              >
+                Verify Email
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {roleOptions.map((opt) => {

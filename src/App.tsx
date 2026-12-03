@@ -13,7 +13,7 @@ import { InstantUpiModal } from './components/InstantUpiModal';
 import { DigitalIdModal } from './components/DigitalIdModal';
 import { ReceiptModal } from './components/ReceiptModal';
 import { CertificateModal } from './components/CertificateModal';
-import { AuthModal } from './components/AuthModal';
+import { AuthModal, type AuthModalMode } from './components/AuthModal';
 import { UserProfileModal } from './components/UserProfileModal';
 import { RescheduleCancelModal } from './components/RescheduleCancelModal';
 import { PriceAlertModal } from './components/PriceAlertModal';
@@ -31,6 +31,7 @@ import { CommunityLeaderboardModal } from './components/CommunityLeaderboardModa
 import { VoiceScrapAssistantModal } from './components/VoiceScrapAssistantModal';
 import { EwasteDiagnosticModal } from './components/EwasteDiagnosticModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { OfflineIndicator } from './components/PWAInstallButton';
 
 const CollectorStatusWeighing = lazy(() =>
   import('./components/CollectorStatusWeighing').then((m) => ({ default: m.CollectorStatusWeighing }))
@@ -71,6 +72,8 @@ import {
   subscribeToMandiRates,
   saveDailyMandiRatesToFirestore,
   logOutUser,
+  reloadAndCheckEmailVerified,
+  authSessionReady,
 } from './lib/firebase';
 import {
   INITIAL_BOOKING,
@@ -203,14 +206,16 @@ export default function App() {
   const [isEwasteModalOpen, setIsEwasteModalOpen] = useState(false);
   const [isDropBoxModalOpen, setIsDropBoxModalOpen] = useState(false);
 
-  const [user, setUser] = useState<UserProfile | null>(INITIAL_USER);
+  const [user, setUser] = useState<UserProfile | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signin');
+  const [isUnverifiedEmail, setIsUnverifiedEmail] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
   const [isRescheduleModalOpen, setIsRescheduleModalOpen] = useState(false);
   const [rescheduleModalMode, setRescheduleModalMode] = useState<'reschedule' | 'cancel'>('reschedule');
 
-  const [activeBooking, setActiveBooking] = useState<Booking | null>(INITIAL_BOOKING);
+  const [activeBooking, setActiveBooking] = useState<Booking | null>(null);
   const [collector, setCollector] = useState(PRIMARY_COLLECTOR);
   const [impactStats, setImpactStats] = useState<ImpactStats>(INITIAL_IMPACT_STATS);
   const [lastUtr, setLastUtr] = useState('429188392109');
@@ -490,6 +495,7 @@ export default function App() {
     let unsubDrives: (() => void) | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
+      await authSessionReady;
       if (unsubBookings) {
         unsubBookings();
         unsubBookings = null;
@@ -503,11 +509,20 @@ export default function App() {
         unsubDrives = null;
       }
 
-      if (!fbUser) {
+      if (!fbUser || !auth.currentUser) {
+        setUser(null);
+        setActiveBooking(null);
         setUserBookings([]);
         setAllBookings([]);
         setStaffRole({ isAdmin: false, isPartner: false });
+        setIsUnverifiedEmail(false);
         return;
+      }
+
+      setIsUnverifiedEmail(!fbUser.emailVerified);
+      if (!fbUser.emailVerified) {
+        setPortalRole((prev) => (prev === 'admin' || prev === 'collector' ? 'resident' : prev));
+        setActiveView((prev) => (prev === 'admin' || prev === 'collector' ? 'home' : prev));
       }
 
       try {
@@ -563,6 +578,23 @@ export default function App() {
       if (unsubDrives) unsubDrives();
     };
   }, []);
+
+  const handleRefreshEmailVerification = async () => {
+    const status = await reloadAndCheckEmailVerified();
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      setIsUnverifiedEmail(false);
+      return;
+    }
+    setIsUnverifiedEmail(!status.emailVerified);
+    if (status.emailVerified) {
+      const role = await checkUserStaffRole(currentUser.uid, currentUser.email, true);
+      setStaffRole(role);
+      if (role.isAdmin) {
+        void seedSocietiesIfEmpty();
+      }
+    }
+  };
 
   // Partner/Admin real-time stream across ALL bookings in Firestore for route batching
   useEffect(() => {
@@ -731,11 +763,20 @@ export default function App() {
         console.warn('Cloud booking save failed:', e)
       );
     }
-    setActiveView('collector');
+    if (auth.currentUser && !auth.currentUser.emailVerified) {
+      setActiveView('home');
+    } else {
+      setActiveView('collector');
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSwitchPortalRole = (role: PortalRole) => {
+    if (isUnverifiedEmail && (role === 'admin' || role === 'collector')) {
+      setAuthModalMode('verify');
+      setIsAuthModalOpen(true);
+      return;
+    }
     setPortalRole(role);
     setIsRwaUser(role === 'rwa');
     if (role === 'rwa') setActiveView('society');
@@ -744,10 +785,26 @@ export default function App() {
     else setActiveView('home');
   };
 
+  const getCloudBooking = (bookingId: string): Booking | undefined => {
+    return (
+      allBookings.find((b) => b.id === bookingId) ||
+      userBookings.find((b) => b.id === bookingId)
+    );
+  };
+
   const handleUpdateBookingStatus = (status: Booking['status']) => {
     if (!activeBooking) return;
     setActiveBooking({ ...activeBooking, status });
-    if (isBookingPersistedInFirestore(activeBooking.id)) {
+    const cloudBooking = getCloudBooking(activeBooking.id);
+    const isLockedPaidCompleted =
+      cloudBooking?.status === 'paid_completed' && !staffRole.isAdmin;
+    const isOwnerAllowedStatus =
+      status === 'cancelled' || status === 'rescheduled';
+    const canSyncStatusToCloud =
+      !isLockedPaidCompleted &&
+      (staffRole.isPartner || staffRole.isAdmin || isOwnerAllowedStatus);
+
+    if (isBookingPersistedInFirestore(activeBooking.id) && canSyncStatusToCloud) {
       void updateBookingStatusInFirestore(activeBooking.id, { status }).catch((e) =>
         console.warn('Cloud booking status update failed:', e)
       );
@@ -852,7 +909,12 @@ export default function App() {
       prev && prev.id === bookingToComplete.id ? { ...prev, ...completionFields } : prev
     );
 
-    if (isBookingPersistedInFirestore(bookingToComplete.id)) {
+    const cloudBooking = getCloudBooking(bookingToComplete.id);
+    const canSyncCompletionToCloud =
+      (staffRole.isPartner || staffRole.isAdmin) &&
+      (cloudBooking?.status !== 'paid_completed' || staffRole.isAdmin);
+
+    if (isBookingPersistedInFirestore(bookingToComplete.id) && canSyncCompletionToCloud) {
       void updateBookingStatusInFirestore(bookingToComplete.id, completionFields).catch((e) =>
         console.warn('Cloud completion & partner pay sync failed:', e)
       );
@@ -1201,17 +1263,23 @@ export default function App() {
   const handleRescheduleBooking = (newDate: string, newSlot: string) => {
     if (!activeBooking) return;
     const nextCount = (activeBooking.rescheduledCount || 0) + 1;
+    const cloudBooking = getCloudBooking(activeBooking.id);
+    const canSyncReschedule =
+      cloudBooking?.status !== 'paid_completed' || staffRole.isAdmin;
+
     setActiveBooking({
       ...activeBooking,
       pickupDate: newDate,
       slot: newSlot,
       rescheduledCount: nextCount,
+      status: 'rescheduled',
     });
-    if (isBookingPersistedInFirestore(activeBooking.id)) {
+    if (isBookingPersistedInFirestore(activeBooking.id) && canSyncReschedule) {
       void updateBookingStatusInFirestore(activeBooking.id, {
         pickupDate: newDate,
         slot: newSlot,
         rescheduledCount: nextCount,
+        status: 'rescheduled',
       }).catch((e) => console.warn('Cloud reschedule failed:', e));
     }
   };
@@ -1219,8 +1287,12 @@ export default function App() {
   const handleCancelBooking = (reason: string) => {
     if (!activeBooking) return;
     const bookingId = activeBooking.id;
+    const cloudBooking = getCloudBooking(bookingId);
+    const canSyncCancel =
+      cloudBooking?.status !== 'paid_completed' || staffRole.isAdmin;
+
     setActiveBooking(null);
-    if (isBookingPersistedInFirestore(bookingId)) {
+    if (isBookingPersistedInFirestore(bookingId) && canSyncCancel) {
       void updateBookingStatusInFirestore(bookingId, {
         status: 'cancelled',
         cancellationReason: reason,
@@ -1230,12 +1302,17 @@ export default function App() {
 
   const handleVerifyBooking = () => {
     if (!activeBooking) return;
+    const cloudBooking = getCloudBooking(activeBooking.id);
+    const canSyncVerify =
+      (staffRole.isPartner || staffRole.isAdmin) &&
+      (cloudBooking?.status !== 'paid_completed' || staffRole.isAdmin);
+
     setActiveBooking({
       ...activeBooking,
       collectorVerified: true,
       collectorVerificationCode: 'VER-RS-8492',
     });
-    if (isBookingPersistedInFirestore(activeBooking.id)) {
+    if (isBookingPersistedInFirestore(activeBooking.id) && canSyncVerify) {
       void updateBookingStatusInFirestore(activeBooking.id, {
         collectorVerified: true,
         collectorVerificationCode: 'VER-RS-8492',
@@ -1367,6 +1444,37 @@ export default function App() {
               }}
               currentUser={user}
             />
+
+            {isUnverifiedEmail && (
+              <div className="pt-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full">
+                <div className="mt-3 p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+                    <span className="font-bold">Email not verified yet:</span> You can browse rates and book pickups as a customer, but Admin and Partner/Collector features need a verified email.
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthModalMode('verify');
+                        setIsAuthModalOpen(true);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      Verify Email
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleRefreshEmailVerification();
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#182420] border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-bold hover:bg-amber-100/60 transition-colors cursor-pointer"
+                    >
+                      I&apos;ve Verified
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
         <main className="flex-1 w-full">
           {activeView === 'landing' && (
@@ -1508,7 +1616,7 @@ export default function App() {
               {activeView === 'impact' && (
                 <ImpactDashboard
                   stats={impactStats}
-                  userName={user?.name || activeBooking?.customerName || 'Kamalesh S'}
+                  userName={user?.name || activeBooking?.customerName || 'Guest User'}
                   onOpenReceipt={() => setIsReceiptModalOpen(true)}
                   onOpenCertificate={() => setIsCertificateModalOpen(true)}
                   wallet={rewardsWallet}
@@ -1526,7 +1634,7 @@ export default function App() {
                   onRedeem={handleRedeemPoints}
                   onNavigateToPickup={() => setActiveView('home')}
                   onNavigateToBookPickup={() => setActiveView('home')}
-                  userName={user?.name || 'Kamalesh S'}
+                  userName={user?.name || 'Guest User'}
                 />
               )}
 
@@ -1535,6 +1643,7 @@ export default function App() {
                   cityName={currentCity.name}
                   priceAlertsCount={subscriptions.length}
                   activeBooking={activeBooking}
+                  isUnverifiedEmail={isUnverifiedEmail}
                   onNavigate={setActiveView}
                   onOpenEwasteDiagnostic={() => setIsEwasteModalOpen(true)}
                   onOpenVoiceAssistant={() => setIsVoiceAssistantOpen(true)}
@@ -1555,6 +1664,11 @@ export default function App() {
                   portalRole={portalRole}
                   userBookings={userBookings}
                   impactStats={impactStats}
+                  isUnverifiedEmail={isUnverifiedEmail}
+                  onOpenVerifyEmail={() => {
+                    setAuthModalMode('verify');
+                    setIsAuthModalOpen(true);
+                  }}
                   onSubscriptionUpdated={(plan, active, renewsAt) => {
                     setUser((prev) =>
                       prev
@@ -1568,7 +1682,10 @@ export default function App() {
                     );
                   }}
                   onToggleTheme={handleToggleTheme}
-                  onOpenAuth={() => setIsAuthModalOpen(true)}
+                  onOpenAuth={() => {
+                    setAuthModalMode('signin');
+                    setIsAuthModalOpen(true);
+                  }}
                   onOpenProfile={() => setIsProfileModalOpen(true)}
                   onOpenCityModal={() => setIsCityModalOpen(true)}
                   onSwitchRole={handleSwitchPortalRole}
@@ -1577,12 +1694,44 @@ export default function App() {
                       void logOutUser().catch((e) => console.warn('Sign out notice:', e));
                     }
                     setUser(null);
+                    setActiveBooking(null);
+                    setIsUnverifiedEmail(false);
                   }}
                   onNavigate={setActiveView}
                 />
               )}
 
-              {activeView === 'collector' && (
+              {activeView === 'collector' && isUnverifiedEmail && (
+                <div className="p-8 rounded-3xl bg-white dark:bg-[#182420] border border-amber-200 dark:border-amber-800/60 text-center max-w-lg mx-auto my-8">
+                  <h2 className="text-lg font-extrabold text-[#1E293B] dark:text-[#F1F5F3] mb-2">
+                    Verified Email Required for Partner / Collector Screen
+                  </h2>
+                  <p className="text-sm text-[#52635C] dark:text-[#94A39E] mb-5">
+                    Partner route progress, weighing, and payout tools require a verified email address. You can still browse rates and book pickups as a customer.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthModalMode('verify');
+                        setIsAuthModalOpen(true);
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#143325] text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      Verify Email Now
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveView('home')}
+                      className="px-4 py-2.5 rounded-xl bg-[#F4F7F5] dark:bg-[#141F1B] border border-[#E2E8E5] dark:border-[#263630] text-xs font-bold text-[#1E293B] dark:text-[#F1F5F3] transition-colors cursor-pointer"
+                    >
+                      Back to Book Pickup
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {activeView === 'collector' && !isUnverifiedEmail && (
                 <Suspense
                   fallback={
                     <div className="p-8 rounded-2xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] text-sm text-[#52635C] dark:text-[#94A39E]">
@@ -1672,7 +1821,37 @@ export default function App() {
                 </Suspense>
               )}
 
-              {activeView === 'admin' && (
+              {activeView === 'admin' && isUnverifiedEmail && (
+                <div className="p-8 rounded-3xl bg-white dark:bg-[#182420] border border-amber-200 dark:border-amber-800/60 text-center max-w-lg mx-auto my-8">
+                  <h2 className="text-lg font-extrabold text-[#1E293B] dark:text-[#F1F5F3] mb-2">
+                    Verified Email Required for Admin Dashboard
+                  </h2>
+                  <p className="text-sm text-[#52635C] dark:text-[#94A39E] mb-5">
+                    Admin unit economics and daily mandi rate controls stay hidden until your email address is verified.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthModalMode('verify');
+                        setIsAuthModalOpen(true);
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#143325] text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      Verify Email Now
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveView('home')}
+                      className="px-4 py-2.5 rounded-xl bg-[#F4F7F5] dark:bg-[#141F1B] border border-[#E2E8E5] dark:border-[#263630] text-xs font-bold text-[#1E293B] dark:text-[#F1F5F3] transition-colors cursor-pointer"
+                    >
+                      Back to Book Pickup
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {activeView === 'admin' && !isUnverifiedEmail && (
                 <Suspense
                   fallback={
                     <div className="p-8 rounded-2xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] text-sm text-[#52635C] dark:text-[#94A39E]">
@@ -1772,7 +1951,7 @@ export default function App() {
           totalWeight={totalWeighedWeight}
           totalAmount={netWeighedPayout}
           collector={collector}
-          customerName={user?.name || activeBooking?.customerName || 'Kamalesh S'}
+          customerName={user?.name || activeBooking?.customerName || 'Guest User'}
           utrNumber={lastUtr}
           disputeShield={disputeShield}
         />
@@ -1780,17 +1959,27 @@ export default function App() {
         <CertificateModal
           isOpen={isCertificateModalOpen}
           onClose={() => setIsCertificateModalOpen(false)}
-          userName={user?.name || activeBooking?.customerName || 'Kamalesh S'}
+          userName={user?.name || activeBooking?.customerName || 'Guest User'}
           stats={impactStats}
         />
 
         <AuthModal
           isOpen={isAuthModalOpen}
-          onClose={() => setIsAuthModalOpen(false)}
+          initialMode={authModalMode}
+          onClose={() => {
+            setIsAuthModalOpen(false);
+            setAuthModalMode('signin');
+          }}
           onLoginSuccess={(loggedUser) => {
             setUser(loggedUser);
-            setIsAuthModalOpen(false);
+            if (auth.currentUser) {
+              setIsUnverifiedEmail(!auth.currentUser.emailVerified);
+              if (auth.currentUser.emailVerified) {
+                setIsAuthModalOpen(false);
+              }
+            }
           }}
+          onEmailVerified={handleRefreshEmailVerification}
         />
 
         {user && (
@@ -1805,6 +1994,7 @@ export default function App() {
                 void logOutUser().catch((e) => console.warn('Sign out notice:', e));
               }
               setUser(null);
+              setActiveBooking(null);
               setIsProfileModalOpen(false);
             }}
           />
@@ -1834,7 +2024,7 @@ export default function App() {
         <GreenPassbookModal
           isOpen={isGreenPassbookModalOpen}
           onClose={() => setIsGreenPassbookModalOpen(false)}
-          userName={user?.name || activeBooking?.customerName || 'Kamalesh S'}
+          userName={user?.name || activeBooking?.customerName || 'Guest User'}
           stats={impactStats}
           cityName={currentCity.name}
         />
@@ -1913,6 +2103,7 @@ export default function App() {
           )}
         </Suspense>
 
+        <OfflineIndicator />
         <Footer onNavigate={setActiveView} theme={theme} onToggleTheme={handleToggleTheme} />
       </div>
         </MotionConfig>

@@ -32,11 +32,8 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'shilpiseenu@gmail.com' ||
-        request.auth.token.email == 'srinikamalesh2010@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isPartner() {
@@ -48,8 +45,32 @@ service cloud.firestore {
       return isAdmin() || isPartner();
     }
 
+    function isWithinOwnerDelta(inc, ext, field, maxDelta) {
+      return !(field in inc)
+        ? !(field in ext)
+        : (
+            (field in ext)
+              ? (inc[field] >= ext[field] && inc[field] <= ext[field] + maxDelta)
+              : (inc[field] >= 0 && inc[field] <= maxDelta)
+          );
+    }
+
+    function isValidDriveParticipantUpdate(inc, ext) {
+      return inc.currentKg > ext.currentKg &&
+        inc.currentKg <= ext.currentKg + 100 &&
+        (
+          ('participantsCount' in inc)
+            ? (
+                ('participantsCount' in ext)
+                  ? (inc.participantsCount >= ext.participantsCount && inc.participantsCount <= ext.participantsCount + 1)
+                  : (inc.participantsCount >= 0 && inc.participantsCount <= 1)
+              )
+            : !('participantsCount' in ext)
+        );
+    }
+
     // Entity validators (match firebase-blueprint.json bounds strictly)
-    function isValidUser(data) {
+    function isValidUser(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'name']) &&
         data.keys().hasOnly([
           'id', 'uid', 'name', 'email', 'phone', 'defaultUpiId', 'avatarUrl',
@@ -57,7 +78,7 @@ service cloud.firestore {
           'totalWeightSoldKg', 'savedAddresses', 'subscriptionPlan',
           'subscriptionActive', 'subscriptionRenewsAt', 'updatedAt'
         ]) &&
-        data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128 &&
+        data.uid is string && data.uid == userId && data.uid.size() <= 128 &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
@@ -241,16 +262,27 @@ service cloud.firestore {
     // Users collection: strict PII isolation (owner or verified admin only)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow create: if isValidId(userId) && isOwner(userId) && isValidUser(incoming());
-      allow update: if isValidId(userId) && (isOwner(userId) || isAdmin()) && isValidUser(incoming()) &&
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUser(incoming(), userId) &&
+        (!('ecoPoints' in incoming()) || incoming().ecoPoints <= 5000) &&
+        (!('totalEarnings' in incoming()) || incoming().totalEarnings <= 100000) &&
+        (!('totalWeightSoldKg' in incoming()) || incoming().totalWeightSoldKg <= 1000);
+      allow update: if isValidId(userId) && (isOwner(userId) || isAdmin()) && isValidUser(incoming(), userId) &&
         incoming().uid == existing().uid &&
         (
           isAdmin() ||
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'phone', 'defaultUpiId', 'avatarUrl', 'notificationsEnabled',
-            'ecoPoints', 'totalEarnings', 'totalWeightSoldKg', 'savedAddresses',
-            'subscriptionPlan', 'subscriptionActive', 'subscriptionRenewsAt', 'updatedAt'
-          ])
+          // NOTE: For Starter Tier, subscriptions and post-payout stats remain owner-writable
+          // with strict non-decreasing per-update caps below. In production on a user-owned
+          // project with Firebase Admin SDK IAM access, move these fields to a backend route.
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'phone', 'defaultUpiId', 'avatarUrl', 'notificationsEnabled',
+              'ecoPoints', 'totalEarnings', 'totalWeightSoldKg', 'savedAddresses',
+              'subscriptionPlan', 'subscriptionActive', 'subscriptionRenewsAt', 'updatedAt'
+            ]) &&
+            isWithinOwnerDelta(incoming(), existing(), 'ecoPoints', 5000) &&
+            isWithinOwnerDelta(incoming(), existing(), 'totalEarnings', 100000) &&
+            isWithinOwnerDelta(incoming(), existing(), 'totalWeightSoldKg', 1000)
+          )
         );
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
@@ -261,6 +293,10 @@ service cloud.firestore {
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isPartnerOrAdmin());
       allow create: if isValidId(bookingId) && isSignedIn() &&
         incoming().userId == request.auth.uid &&
+        incoming().id == bookingId &&
+        incoming().status == 'confirmed' &&
+        !('collectorId' in incoming()) &&
+        (!('collectorVerified' in incoming()) || incoming().collectorVerified == false) &&
         isValidBooking(incoming());
       allow update: if isValidId(bookingId) && isSignedIn() &&
         isValidBooking(incoming()) &&
@@ -270,18 +306,22 @@ service cloud.firestore {
         incoming().id == existing().id &&
         (
           isAdmin() ||
-          // Owner reschedule / cancel action
+          // Owner reschedule / cancel action only
           (
             existing().userId == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'pickupDate', 'slot', 'rescheduledCount', 'status', 'cancellationReason', 'updatedAt'
-            ])
+            ]) &&
+            (
+              incoming().status == existing().status ||
+              incoming().status in ['cancelled', 'rescheduled']
+            )
           ) ||
           // Partner / collector progression, verification, weighing & partner pay completion
           (
-            (existing().userId == request.auth.uid || isPartner()) &&
+            isPartner() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'collectorVerified', 'collectorVerificationCode',
+              'status', 'collectorId', 'collectorVerified', 'collectorVerificationCode',
               'collectorInspectionNotes', 'etaMinutes', 'distanceKm',
               'partnerPayModel', 'partnerPayInr', 'estimatedWeightTotal',
               'estimatedPayoutTotal', 'pickupFeeInr',
@@ -321,7 +361,10 @@ service cloud.firestore {
         existing().status != 'completed' &&
         (
           isAdmin() ||
-          (incoming().diff(existing()).affectedKeys().hasOnly(['currentKg', 'participantsCount', 'updatedAt'])) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['currentKg', 'participantsCount', 'updatedAt']) &&
+            isValidDriveParticipantUpdate(incoming(), existing())
+          ) ||
           (existing().createdByUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
             'status', 'date', 'timeWindow', 'targetKg', 'currentKg', 'participantsCount', 'updatedAt'
           ]))
@@ -329,11 +372,13 @@ service cloud.firestore {
       allow delete: if isValidId(driveId) && isSignedIn() && (existing().createdByUid == request.auth.uid || isAdmin());
     }
 
-    // Public Community Leaderboard
+    // Public Community Leaderboard: users may create/update only their own UID entry; admins can delete
     match /community_leaderboard/{docId} {
       allow get: if isValidId(docId);
       allow list: if true;
-      allow create, update: if isValidId(docId) && isSignedIn() && isValidLeaderboardEntry(incoming());
+      allow create, update: if isValidId(docId) && isOwner(docId) &&
+        incoming().id == docId &&
+        isValidLeaderboardEntry(incoming());
       allow delete: if isValidId(docId) && isAdmin();
     }
 

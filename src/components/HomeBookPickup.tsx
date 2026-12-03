@@ -41,7 +41,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { Booking, ScrapCategory, BookingFrequency, UserAddress, UserProfile } from '../types';
-import { SCRAP_ITEMS, PRIMARY_COLLECTOR } from '../data/mockData';
+import { SCRAP_ITEMS } from '../data/mockData';
 import {
   ECONOMICS_CONFIG,
   SOCIETY_SCHEDULES,
@@ -253,17 +253,37 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
   );
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
-  const [customerName, setCustomerName] = useState('Kamalesh S');
-  const [phone, setPhone] = useState('9876543210');
-  const [addressLine, setAddressLine] = useState(
-    savedAddresses[0]?.addressLine || 'Flat 402, Green Glen Heights, 24th Main, HSR Layout'
+  const [customerName, setCustomerName] = useState(currentUser?.name || '');
+  const [phone, setPhone] = useState(
+    currentUser?.phone && currentUser.phone !== '+91 98450 11223' ? currentUser.phone : ''
   );
-  const [landmark, setLandmark] = useState(savedAddresses[0]?.landmark || 'Near NIFT BDA Complex');
-  const [pincode, setPincode] = useState(savedAddresses[0]?.pincode || '560102');
-  const [notes, setNotes] = useState('Packed neatly near entrance.');
+  const [addressLine, setAddressLine] = useState(savedAddresses[0]?.addressLine || '');
+  const [landmark, setLandmark] = useState(savedAddresses[0]?.landmark || '');
+  const [pincode, setPincode] = useState(savedAddresses[0]?.pincode || selectedSociety.pincode || '560102');
+  const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [extrasOpen, setExtrasOpen] = useState(false);
+
+  // Sync pickup contact details with authenticated user (or clear when signed out)
+  useEffect(() => {
+    if (currentUser) {
+      setCustomerName((prev) => prev || currentUser.name || '');
+      if (currentUser.phone) {
+        setPhone((prev) => prev || currentUser.phone);
+      }
+      if (savedAddresses[0]) {
+        setAddressLine((prev) => prev || savedAddresses[0].addressLine);
+        setLandmark((prev) => prev || savedAddresses[0].landmark || '');
+        setPincode((prev) => prev || savedAddresses[0].pincode || '');
+      }
+    } else {
+      setCustomerName('');
+      setPhone('');
+      setAddressLine('');
+      setLandmark('');
+    }
+  }, [currentUser, savedAddresses]);
 
   // Read live configured daily AI limit from the backend (falls back to economicsConfig)
   useEffect(() => {
@@ -646,6 +666,11 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
   };
 
   const handleConfirmBooking = () => {
+    if (!auth.currentUser || !currentUser) {
+      setFormError('Please sign in first to confirm and place your pickup order.');
+      onRequireAuth?.();
+      return;
+    }
     if (totalWeight <= 0) {
       setFormError('Please add at least 1 kg of scrap to schedule a pickup.');
       setStep('1');
@@ -717,8 +742,7 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
       marginPercentage: pickupMargin.grossMarginPct,
       upsellItemsAdded: addedUpsellIds,
       otp: String(Math.floor(1000 + Math.random() * 9000)),
-      status: 'collector_en_route',
-      collectorId: PRIMARY_COLLECTOR.id,
+      status: 'confirmed',
       notes: notes.trim(),
       createdAt: new Date().toISOString(),
       frequency,
@@ -1731,6 +1755,12 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
                 </div>
               </div>
 
+              {(!auth.currentUser || !currentUser) && (
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs text-amber-900 dark:text-amber-200">
+                  Sign in with Google or Email &amp; Password to place a pickup order.
+                </div>
+              )}
+
               <button
                 type="button"
                 disabled={
@@ -1742,7 +1772,13 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
                 className={`${SURFACE.primaryCta} w-full disabled:opacity-50 disabled:cursor-not-allowed`}
               >
                 <Check className="w-4 h-4" />
-                <span>{isSubmitting ? 'Confirming...' : 'Confirm Pickup'}</span>
+                <span>
+                  {isSubmitting
+                    ? 'Confirming...'
+                    : !auth.currentUser || !currentUser
+                    ? 'Sign in to Confirm Pickup'
+                    : 'Confirm Pickup'}
+                </span>
               </button>
             </SpotlightSpecCard>
           </aside>
@@ -1842,7 +1878,13 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
           className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] dark:bg-[#FBBF24] dark:text-[#0F1714] text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
         >
           <Check className="w-4 h-4" />
-          <span>{isSubmitting ? 'Confirming...' : 'Confirm Pickup'}</span>
+          <span>
+            {isSubmitting
+              ? 'Confirming...'
+              : !auth.currentUser || !currentUser
+              ? 'Sign in to Book'
+              : 'Confirm Pickup'}
+          </span>
         </button>
       </div>
     </div>

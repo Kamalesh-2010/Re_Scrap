@@ -72,7 +72,7 @@ export interface Booking {
   estimatedPayoutTotal: number;
   otp: string;
   status: 'confirmed' | 'assigned' | 'collector_en_route' | 'weighing' | 'verified_by_collector' | 'paid_completed' | 'cancelled' | 'rescheduled';
-  collectorId: string;
+  collectorId?: string;
   notes?: string;
   createdAt: string;
   updatedAt?: string;

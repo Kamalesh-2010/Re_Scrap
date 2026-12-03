@@ -584,7 +584,7 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
             className="font-display font-bold tracking-tight text-white leading-[1.06]"
             style={{ fontSize: 'clamp(2.4rem, 5.4vw, 4.5rem)', textWrap: 'balance' }}
           >
-            Turn household scrap into instant UPI cash.
+            Turn household scrap into instant cash.
           </h1>
 
           <p className="text-base sm:text-lg text-white/85 max-w-2xl mx-auto leading-relaxed">

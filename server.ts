@@ -1,7 +1,7 @@
 import express from "express";
 import fs from "fs";
 import path from "path";
-import { createServer as createViteServer } from "vite";
+import { createServer as createViteServer, build as buildViteBundle } from "vite";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import dotenv from "dotenv";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
@@ -13,11 +13,13 @@ import {
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 
 import crypto from "crypto";
+import zlib from "zlib";
 import {
   ECONOMICS_CONFIG,
   computeSafeResidentRateFromMandi,
   computeSafeSmallPickupFee,
 } from "./src/config/economicsConfig";
+import { buildWindowsLauncherPeHeader } from "./src/server/windowsExeBuilder";
 
 dotenv.config();
 
@@ -191,14 +193,10 @@ interface AuthenticatedRequest extends express.Request {
 }
 
 const ADMIN_EMAILS = new Set(
-  [
-    "shilpiseenu@gmail.com",
-    "srinikamalesh2010@gmail.com",
-    ...(process.env.ADMIN_EMAILS || "")
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean),
-  ].map((s) => s.toLowerCase())
+  (process.env.ADMIN_EMAILS || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
 );
 
 let genAiClient: GoogleGenAI | null = null;
@@ -264,7 +262,7 @@ function requireAdminUser(
   res: express.Response,
   next: express.NextFunction
 ) {
-  if (!req.uid || !req.userEmail || !ADMIN_EMAILS.has(req.userEmail)) {
+  if (!req.uid || !req.userEmail || req.emailVerified !== true || !ADMIN_EMAILS.has(req.userEmail)) {
     return res.status(403).json({
       success: false,
       error: "ADMIN_REQUIRED",
@@ -324,6 +322,16 @@ function isQuotaExhaustedError(err: unknown): boolean {
   return code === 429 || /RESOURCE_EXHAUSTED|exceeded your current quota|\b429\b/i.test(msg);
 }
 
+function isModelNotFoundError(err: unknown): boolean {
+  const anyErr = err as any;
+  const code = Number(anyErr?.status || anyErr?.code || 0);
+  const msg = typeof anyErr?.message === "string" ? anyErr.message : String(err || "");
+  return (
+    code === 404 ||
+    /NOT_FOUND|models\/[^\s]+ is not found|model not found|\b404\b/i.test(msg)
+  );
+}
+
 async function generateWithFallbackModels(
   routeName: string,
   ai: GoogleGenAI,
@@ -348,6 +356,11 @@ async function generateWithFallbackModels(
       if (isQuotaExhaustedError(err)) {
         modelQuotaCooldownUntil.set(modelName, Date.now() + 5 * 60 * 1000);
         console.log(`[Gemini] ${routeName} quota reached on ${modelName}; trying next fallback.`);
+      } else if (isModelNotFoundError(err)) {
+        modelQuotaCooldownUntil.set(modelName, Date.now() + 30 * 60 * 1000);
+        console.log(
+          `[Gemini] ${routeName} model not found (${modelName}); cooling down for 30m and trying next fallback.`
+        );
       } else {
         console.log(
           `[Gemini] ${routeName} unavailable on ${modelName}: ${
@@ -2122,10 +2135,1252 @@ Include every single itemId in the input list with realistic INR/kg wholesale ma
     }
   }, ONE_HOUR_MS);
 
+  const SHARED_LIVE_APP_URL =
+    process.env.APP_URL?.replace("https://ais-dev-", "https://ais-pre-") ||
+    "https://ais-pre-gcds2txery5amc4hqct66c-1019601548328.asia-east1.run.app";
+
+  function resolveSafeLiveUrl(req: express.Request): string {
+    const requested = typeof req.query.liveUrl === "string" ? req.query.liveUrl.trim() : "";
+    if (requested) {
+      try {
+        const normalized = /^https?:\/\//i.test(requested) ? requested : `https://${requested}`;
+        const parsed = new URL(normalized);
+        if (
+          parsed.protocol === "https:" ||
+          (parsed.protocol === "http:" &&
+            (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1"))
+        ) {
+          return parsed.origin;
+        }
+      } catch {
+        // fall through to host-based resolution
+      }
+    }
+
+    const rawHost = String(req.headers["x-forwarded-host"] || req.headers.host || "");
+    if (rawHost.includes("ais-dev-")) {
+      return `https://${rawHost.replace("ais-dev-", "ais-pre-")}`;
+    }
+    if (rawHost.includes(".run.app")) {
+      return `https://${rawHost}`;
+    }
+    return SHARED_LIVE_APP_URL;
+  }
+
+  function crc32Buffer(buf: Buffer): number {
+    let crc = 0xffffffff;
+    for (let i = 0; i < buf.length; i += 1) {
+      crc ^= buf[i];
+      for (let bit = 0; bit < 8; bit += 1) {
+        crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+      }
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  function buildZipArchive(
+    entries: Array<{ name: string; content: string | Buffer }>,
+    baseOffset = 0
+  ): Buffer {
+    const localParts: Buffer[] = [];
+    const centralParts: Buffer[] = [];
+    let offset = 0;
+
+    for (const entry of entries) {
+      const nameBuf = Buffer.from(entry.name, "utf8");
+      const rawBuf = Buffer.isBuffer(entry.content)
+        ? entry.content
+        : Buffer.from(entry.content, "utf8");
+      const compressedBuf = zlib.deflateRawSync(rawBuf);
+      const crc = crc32Buffer(rawBuf);
+
+      const localHeader = Buffer.alloc(30);
+      localHeader.writeUInt32LE(0x04034b50, 0); // local file header signature
+      localHeader.writeUInt16LE(20, 4); // version needed
+      localHeader.writeUInt16LE(0x0800, 6); // UTF-8 flag
+      localHeader.writeUInt16LE(8, 8); // deflate compression
+      localHeader.writeUInt16LE(0, 10);
+      localHeader.writeUInt16LE(0, 12);
+      localHeader.writeUInt32LE(crc, 14);
+      localHeader.writeUInt32LE(compressedBuf.length, 18);
+      localHeader.writeUInt32LE(rawBuf.length, 22);
+      localHeader.writeUInt16LE(nameBuf.length, 26);
+      localHeader.writeUInt16LE(0, 28);
+
+      localParts.push(localHeader, nameBuf, compressedBuf);
+
+      const centralHeader = Buffer.alloc(46);
+      centralHeader.writeUInt32LE(0x02014b50, 0); // central dir signature
+      centralHeader.writeUInt16LE(20, 4);
+      centralHeader.writeUInt16LE(20, 6);
+      centralHeader.writeUInt16LE(0x0800, 8); // UTF-8 flag
+      centralHeader.writeUInt16LE(8, 10); // deflate compression
+      centralHeader.writeUInt16LE(0, 12);
+      centralHeader.writeUInt16LE(0, 14);
+      centralHeader.writeUInt32LE(crc, 16);
+      centralHeader.writeUInt32LE(compressedBuf.length, 20);
+      centralHeader.writeUInt32LE(rawBuf.length, 24);
+      centralHeader.writeUInt16LE(nameBuf.length, 28);
+      centralHeader.writeUInt16LE(0, 30);
+      centralHeader.writeUInt16LE(0, 32);
+      centralHeader.writeUInt16LE(0, 34);
+      centralHeader.writeUInt16LE(0, 36);
+      if (entry.name.endsWith(".command") || entry.name.endsWith(".sh")) {
+        centralHeader.writeUInt8(3, 5); // Unix OS creator
+        centralHeader.writeUInt32LE((0o100755 << 16) >>> 0, 38);
+      } else {
+        centralHeader.writeUInt32LE(0, 38);
+      }
+      centralHeader.writeUInt32LE((baseOffset + offset) >>> 0, 42);
+
+      centralParts.push(centralHeader, nameBuf);
+      offset += localHeader.length + nameBuf.length + compressedBuf.length;
+    }
+
+    const centralDirBuf = Buffer.concat(centralParts);
+    const endRecord = Buffer.alloc(22);
+    endRecord.writeUInt32LE(0x06054b50, 0);
+    endRecord.writeUInt16LE(0, 4);
+    endRecord.writeUInt16LE(0, 6);
+    endRecord.writeUInt16LE(entries.length, 8);
+    endRecord.writeUInt16LE(entries.length, 10);
+    endRecord.writeUInt32LE(centralDirBuf.length, 12);
+    endRecord.writeUInt32LE((baseOffset + offset) >>> 0, 16);
+    endRecord.writeUInt16LE(0, 20);
+
+    return Buffer.concat([...localParts, centralDirBuf, endRecord]);
+  }
+
+  function isAiStudioHostedUrl(url: string): boolean {
+    return /ais-(dev|pre)-/i.test(url) || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url);
+  }
+
+  let pendingStandaloneBuild: Promise<boolean> | null = null;
+  async function ensureStandaloneDistBuilt(): Promise<boolean> {
+    const distIndex = path.join(process.cwd(), "dist", "index.html");
+    if (fs.existsSync(distIndex)) {
+      return true;
+    }
+    if (!pendingStandaloneBuild) {
+      pendingStandaloneBuild = (async () => {
+        try {
+          console.log("[StandaloneBundle] dist/index.html missing — building standalone frontend bundle...");
+          await buildViteBundle({ logLevel: "warn", clearScreen: false });
+          return fs.existsSync(distIndex);
+        } catch (err) {
+          console.error("[StandaloneBundle] Failed to build dist bundle:", err);
+          return false;
+        } finally {
+          pendingStandaloneBuild = null;
+        }
+      })();
+    }
+    return await pendingStandaloneBuild;
+  }
+
+  function collectDistEntries(zipPrefix: string): Array<{ name: string; content: Buffer }> {
+    const distDir = path.join(process.cwd(), "dist");
+    if (!fs.existsSync(path.join(distDir, "index.html"))) {
+      return [];
+    }
+
+    const entries: Array<{ name: string; content: Buffer }> = [];
+    const walk = (currentDir: string, relBase: string) => {
+      const dirents = fs.readdirSync(currentDir, { withFileTypes: true });
+      for (const d of dirents) {
+        const relPosix = relBase ? `${relBase}/${d.name}` : d.name;
+        if (
+          d.name === "server.cjs" ||
+          d.name === "server.cjs.map" ||
+          d.name.endsWith(".map") ||
+          relPosix === "assets/aistudio" ||
+          relPosix.startsWith("assets/aistudio/")
+        ) {
+          continue;
+        }
+        const fullPath = path.join(currentDir, d.name);
+        if (d.isDirectory()) {
+          walk(fullPath, relPosix);
+        } else if (d.isFile()) {
+          entries.push({
+            name: `${zipPrefix}/${relPosix}`,
+            content: fs.readFileSync(fullPath),
+          });
+        }
+      }
+    };
+
+    walk(distDir, "");
+    return entries;
+  }
+
+  function buildStandaloneNodeServer(): string {
+    return [
+      'import http from "node:http";',
+      'import fs from "node:fs";',
+      'import path from "node:path";',
+      'import zlib from "node:zlib";',
+      '',
+      'const appDir = path.resolve(process.argv[2] || path.join(process.cwd(), "app"));',
+      'const portFile = process.argv[3];',
+      'const workDir = path.resolve(process.argv[4] || path.dirname(appDir));',
+      'const exePath = process.argv[5] ? path.resolve(process.argv[5]) : path.join(workDir, "ReScrap.exe");',
+      'const indexFile = path.join(appDir, "index.html");',
+      'if (!fs.existsSync(indexFile)) process.exit(1);',
+      'const appDirLower = (appDir.endsWith(path.sep) ? appDir : appDir + path.sep).toLowerCase();',
+      '',
+      'const mimeMap = {',
+      '  ".html": "text/html; charset=utf-8",',
+      '  ".js": "application/javascript; charset=utf-8",',
+      '  ".mjs": "application/javascript; charset=utf-8",',
+      '  ".css": "text/css; charset=utf-8",',
+      '  ".json": "application/json; charset=utf-8",',
+      '  ".webmanifest": "application/manifest+json; charset=utf-8",',
+      '  ".svg": "image/svg+xml",',
+      '  ".png": "image/png",',
+      '  ".jpg": "image/jpeg",',
+      '  ".jpeg": "image/jpeg",',
+      '  ".webp": "image/webp",',
+      '  ".ico": "image/x-icon",',
+      '  ".woff": "font/woff",',
+      '  ".woff2": "font/woff2",',
+      '  ".txt": "text/plain; charset=utf-8",',
+      '};',
+      '',
+      'function crc32(buf) {',
+      '  let crc = 0xffffffff;',
+      '  for (let i = 0; i < buf.length; i++) {',
+      '    crc ^= buf[i];',
+      '    for (let b = 0; b < 8; b++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);',
+      '  }',
+      '  return (crc ^ 0xffffffff) >>> 0;',
+      '}',
+      '',
+      'function buildZip(entries) {',
+      '  const localParts = [];',
+      '  const centralParts = [];',
+      '  let offset = 0;',
+      '  for (const entry of entries) {',
+      '    const nameBuf = Buffer.from(entry.name, "utf8");',
+      '    const rawBuf = Buffer.isBuffer(entry.content) ? entry.content : Buffer.from(entry.content, "utf8");',
+      '    const compBuf = zlib.deflateRawSync(rawBuf);',
+      '    const crc = crc32(rawBuf);',
+      '    const lh = Buffer.alloc(30);',
+      '    lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x0800, 6);',
+      '    lh.writeUInt16LE(8, 8); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(compBuf.length, 18);',
+      '    lh.writeUInt32LE(rawBuf.length, 22); lh.writeUInt16LE(nameBuf.length, 26);',
+      '    localParts.push(lh, nameBuf, compBuf);',
+      '    const ch = Buffer.alloc(46);',
+      '    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6);',
+      '    ch.writeUInt16LE(0x0800, 8); ch.writeUInt16LE(8, 10); ch.writeUInt32LE(crc, 16);',
+      '    ch.writeUInt32LE(compBuf.length, 20); ch.writeUInt32LE(rawBuf.length, 24); ch.writeUInt16LE(nameBuf.length, 28);',
+      '    if (entry.name.endsWith(".command") || entry.name.endsWith(".sh")) {',
+      '      ch.writeUInt8(3, 5); ch.writeUInt32LE((0o100755 << 16) >>> 0, 38);',
+      '    }',
+      '    ch.writeUInt32LE(offset >>> 0, 42);',
+      '    centralParts.push(ch, nameBuf);',
+      '    offset += lh.length + nameBuf.length + compBuf.length;',
+      '  }',
+      '  const cd = Buffer.concat(centralParts);',
+      '  const eocd = Buffer.alloc(22);',
+      '  eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(entries.length, 8);',
+      '  eocd.writeUInt16LE(entries.length, 10); eocd.writeUInt32LE(cd.length, 12); eocd.writeUInt32LE(offset >>> 0, 16);',
+      '  return Buffer.concat([...localParts, cd, eocd]);',
+      '}',
+      '',
+      'function collectDir(dir, prefix) {',
+      '  const out = [];',
+      '  if (!fs.existsSync(dir)) return out;',
+      '  const walk = (cur, rel) => {',
+      '    for (const d of fs.readdirSync(cur, { withFileTypes: true })) {',
+      '      const rp = rel ? `${rel}/${d.name}` : d.name;',
+      '      const fp = path.join(cur, d.name);',
+      '      if (d.isDirectory()) walk(fp, rp);',
+      '      else if (d.isFile()) out.push({ name: prefix ? `${prefix}/${rp}` : rp, content: fs.readFileSync(fp) });',
+      '    }',
+      '  };',
+      '  walk(dir, "");',
+      '  return out;',
+      '}',
+      '',
+      'const handleRequest = (req, res) => {',
+      '  const parsed = new URL(req.url || "/", "http://localhost");',
+      '  const urlPath = decodeURIComponent(parsed.pathname);',
+      '  if (urlPath === "/api/health") {',
+      '    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });',
+      '    res.end(JSON.stringify({ status: "ok", app: "rescrap-standalone", appDir }));',
+      '    return;',
+      '  }',
+      '  if (urlPath === "/api/config/ai-limits") {',
+      '    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });',
+      '    res.end(JSON.stringify({ maxAiCallsPerUserPerDay: 8, cacheTtlHours: 24, persistenceMode: "standalone" }));',
+      '    return;',
+      '  }',
+      '  if (urlPath === "/api/download/app-bundle") {',
+      '    const target = (parsed.searchParams.get("target") || "pc").toLowerCase();',
+      '    if (target === "exe") {',
+      '      const candidateExe = fs.existsSync(exePath) ? exePath : path.join(workDir, "ReScrap.exe");',
+      '      if (fs.existsSync(candidateExe)) {',
+      '        const exeBuf = fs.readFileSync(candidateExe);',
+      '        res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": \'attachment; filename="ReScrap.exe"\', "Content-Length": String(exeBuf.length), "Cache-Control": "no-store" });',
+      '        res.end(exeBuf);',
+      '        return;',
+      '      }',
+      '    }',
+      '    if (target === "android") {',
+      '      const capCfg = JSON.stringify({ appId: "com.rescrap.app", appName: "ReScrap", webDir: "www", android: { allowMixedContent: false } }, null, 2);',
+      '      const pkgJson = JSON.stringify({ name: "rescrap-android-app", version: "1.0.0", private: true, scripts: { "sync:android": "npx cap sync android", "open:android": "npx cap open android" }, dependencies: { "@capacitor/android": "^7.0.0", "@capacitor/cli": "^7.0.0", "@capacitor/core": "^7.0.0" } }, null, 2);',
+      '      const guide = "ReScrap Android APK Project\\r\\n1. npm install\\r\\n2. npx cap add android\\r\\n3. npx cap sync android\\r\\n4. npx cap open android\\r\\n";',
+      '      const zipBuf = buildZip([{ name: "capacitor.config.json", content: capCfg }, { name: "package.json", content: pkgJson }, { name: "BUILD-APK-STEPS.txt", content: guide }, ...collectDir(appDir, "www")]);',
+      '      res.writeHead(200, { "Content-Type": "application/zip", "Content-Disposition": \'attachment; filename="ReScrap-Android-APK-Project.zip"\', "Content-Length": String(zipBuf.length), "Cache-Control": "no-store" });',
+      '      res.end(zipBuf);',
+      '      return;',
+      '    }',
+      '    const entries = [...collectDir(appDir, "app"), ...collectDir(path.join(workDir, "runtime"), "runtime")];',
+      '    const candidateExe = fs.existsSync(exePath) ? exePath : path.join(workDir, "ReScrap.exe");',
+      '    if (fs.existsSync(candidateExe)) entries.unshift({ name: "ReScrap.exe", content: fs.readFileSync(candidateExe) });',
+      '    for (const extra of ["Open ReScrap (Mac).command", "Read Me First.txt"]) {',
+      '      const fp = path.join(workDir, extra);',
+      '      if (fs.existsSync(fp)) entries.push({ name: extra, content: fs.readFileSync(fp) });',
+      '    }',
+      '    const zipBuf = buildZip(entries);',
+      '    res.writeHead(200, { "Content-Type": "application/zip", "Content-Disposition": \'attachment; filename="ReScrap-App.zip"\', "Content-Length": String(zipBuf.length), "Cache-Control": "no-store" });',
+      '    res.end(zipBuf);',
+      '    return;',
+      '  }',
+      '  if (urlPath.startsWith("/api/")) {',
+      '    res.writeHead(503, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });',
+      '    res.end(JSON.stringify({ success: false, error: "CLOUD_DEPLOY_NEEDED", message: "AI vision & voice tools require a deployed Cloud Run link. Rates, bookings, downloads, and account sign-in work locally." }));',
+      '    return;',
+      '  }',
+      '  const rel = urlPath.replace(/^\\/+/, "");',
+      '  let candidate = rel ? path.resolve(appDir, rel) : indexFile;',
+      '  if (!candidate.toLowerCase().startsWith(appDirLower) && candidate.toLowerCase() !== indexFile.toLowerCase()) candidate = indexFile;',
+      '  if (!fs.existsSync(candidate) || fs.statSync(candidate).isDirectory()) {',
+      '    if (candidate.toLowerCase() !== indexFile.toLowerCase() && path.extname(candidate)) {',
+      '      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });',
+      '      res.end("Not Found");',
+      '      return;',
+      '    }',
+      '    candidate = indexFile;',
+      '  }',
+      '  const ext = path.extname(candidate).toLowerCase();',
+      '  res.writeHead(200, { "Content-Type": mimeMap[ext] || "application/octet-stream", "Cache-Control": "no-cache" });',
+      '  if (req.method === "HEAD") { res.end(); return; }',
+      '  fs.createReadStream(candidate).pipe(res);',
+      '};',
+      '',
+      'const tryListen = (port) => new Promise((resolve) => {',
+      '  const s4 = http.createServer(handleRequest);',
+      '  s4.once("error", () => resolve(false));',
+      '  s4.listen(port, "127.0.0.1", () => {',
+      '    const s6 = http.createServer(handleRequest);',
+      '    s6.on("error", () => {});',
+      '    try { s6.listen(port, "::1"); } catch {}',
+      '    if (portFile) fs.writeFileSync(portFile, `http://localhost:${port}`, "ascii");',
+      '    console.log(`ReScrap standalone server running at http://localhost:${port}`);',
+      '    resolve(true);',
+      '  });',
+      '});',
+      '',
+      '(async () => {',
+      '  for (let p = 4173; p <= 4250; p++) {',
+      '    if (await tryListen(p)) return;',
+      '  }',
+      '  process.exit(1);',
+      '})();',
+    ].join("\n");
+  }
+
+  function buildStandalonePowerShellServer(): string {
+    return [
+      "param(",
+      "  [Parameter(Mandatory=$true)][string]$AppDir,",
+      "  [Parameter(Mandatory=$true)][string]$PortFile,",
+      "  [string]$WorkDir = '',",
+      "  [string]$ExePath = '',",
+      "  [int]$StartPort = 4173",
+      ")",
+      "$ErrorActionPreference = 'Continue'",
+      "try {",
+      "  Add-Type -AssemblyName System.IO.Compression",
+      "  Add-Type -AssemblyName System.IO.Compression.FileSystem",
+      "} catch {}",
+      "$rootFull = [System.IO.Path]::GetFullPath($AppDir)",
+      "if (-not $rootFull.EndsWith([System.IO.Path]::DirectorySeparatorChar)) {",
+      "  $rootFull = $rootFull + [System.IO.Path]::DirectorySeparatorChar",
+      "}",
+      "if ([string]::IsNullOrWhiteSpace($WorkDir)) { $WorkDir = Split-Path -Parent ($rootFull.TrimEnd([System.IO.Path]::DirectorySeparatorChar)) }",
+      "$indexFile = Join-Path $rootFull 'index.html'",
+      "if (-not (Test-Path $indexFile -PathType Leaf)) {",
+      "  exit 1",
+      "}",
+      "",
+      "$v4 = $null",
+      "$v6 = $null",
+      "$boundPort = $StartPort",
+      "for ($p = $StartPort; $p -le ($StartPort + 70); $p++) {",
+      "  try {",
+      "    $tryV4 = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $p)",
+      "    $tryV4.Start()",
+      "    $v4 = $tryV4",
+      "    $boundPort = $p",
+      "    try {",
+      "      $tryV6 = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::IPv6Loopback, $p)",
+      "      $tryV6.Start()",
+      "      $v6 = $tryV6",
+      "    } catch {",
+      "      $v6 = $null",
+      "    }",
+      "    break",
+      "  } catch {",
+      "    $v4 = $null",
+      "  }",
+      "}",
+      "",
+      "if ($null -eq $v4) { exit 1 }",
+      "",
+      "[System.IO.File]::WriteAllText($PortFile, \"http://localhost:$boundPort\", [System.Text.Encoding]::ASCII)",
+      "",
+      "$mimeMap = @{",
+      "  '.html' = 'text/html; charset=utf-8'",
+      "  '.js'   = 'application/javascript; charset=utf-8'",
+      "  '.mjs'  = 'application/javascript; charset=utf-8'",
+      "  '.css'  = 'text/css; charset=utf-8'",
+      "  '.json' = 'application/json; charset=utf-8'",
+      "  '.webmanifest' = 'application/manifest+json; charset=utf-8'",
+      "  '.svg'  = 'image/svg+xml'",
+      "  '.png'  = 'image/png'",
+      "  '.jpg'  = 'image/jpeg'",
+      "  '.jpeg' = 'image/jpeg'",
+      "  '.webp' = 'image/webp'",
+      "  '.ico'  = 'image/x-icon'",
+      "  '.woff' = 'font/woff'",
+      "  '.woff2' = 'font/woff2'",
+      "  '.txt'  = 'text/plain; charset=utf-8'",
+      "}",
+      "",
+      "function Send-HttpBytes($stream, [string]$statusLine, [string]$contentType, [byte[]]$bodyBytes, [bool]$headOnly, [string]$extraHeaders = '') {",
+      "  $headers = \"HTTP/1.1 $statusLine`r`nContent-Type: $contentType`r`nContent-Length: $($bodyBytes.Length)`r`nCache-Control: no-cache`r`n$extraHeaders`Connection: close`r`n`r`n\"",
+      "  $hdrBytes = [System.Text.Encoding]::ASCII.GetBytes($headers)",
+      "  $stream.Write($hdrBytes, 0, $hdrBytes.Length)",
+      "  if (-not $headOnly -and $bodyBytes.Length -gt 0) {",
+      "    $stream.Write($bodyBytes, 0, $bodyBytes.Length)",
+      "  }",
+      "  $stream.Flush()",
+      "}",
+      "",
+      "function Add-ZipFileEntry($zipArchive, [string]$entryName, [byte[]]$bytes) {",
+      "  $entry = $zipArchive.CreateEntry($entryName, [System.IO.Compression.CompressionLevel]::Fastest)",
+      "  $es = $entry.Open()",
+      "  try { $es.Write($bytes, 0, $bytes.Length) } finally { $es.Dispose() }",
+      "}",
+      "",
+      "function Add-ZipDirectory($zipArchive, [string]$sourceDir, [string]$prefix) {",
+      "  if (-not (Test-Path $sourceDir -PathType Container)) { return }",
+      "  $srcFull = [System.IO.Path]::GetFullPath($sourceDir).TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar",
+      "  Get-ChildItem -LiteralPath $sourceDir -Recurse -File | ForEach-Object {",
+      "    $rel = $_.FullName.Substring($srcFull.Length).Replace('\\', '/')",
+      "    $name = if ([string]::IsNullOrEmpty($prefix)) { $rel } else { \"$prefix/$rel\" }",
+      "    Add-ZipFileEntry $zipArchive $name ([System.IO.File]::ReadAllBytes($_.FullName))",
+      "  }",
+      "}",
+      "",
+      "function Build-LocalBundleZip([string]$target) {",
+      "  $ms = New-Object System.IO.MemoryStream",
+      "  $zip = New-Object System.IO.Compression.ZipArchive($ms, [System.IO.Compression.ZipArchiveMode]::Create, $true)",
+      "  try {",
+      "    if ($target -eq 'android') {",
+      "      $cap = '{\"appId\":\"com.rescrap.app\",\"appName\":\"ReScrap\",\"webDir\":\"www\",\"android\":{\"allowMixedContent\":false}}'",
+      "      $pkg = '{\"name\":\"rescrap-android-app\",\"version\":\"1.0.0\",\"private\":true,\"scripts\":{\"sync:android\":\"npx cap sync android\",\"open:android\":\"npx cap open android\"},\"dependencies\":{\"@capacitor/android\":\"^7.0.0\",\"@capacitor/cli\":\"^7.0.0\",\"@capacitor/core\":\"^7.0.0\"}}'",
+      "      $guide = \"ReScrap Android APK Project`r`n1. npm install`r`n2. npx cap add android`r`n3. npx cap sync android`r`n4. npx cap open android`r`n\"",
+      "      Add-ZipFileEntry $zip 'capacitor.config.json' ([System.Text.Encoding]::UTF8.GetBytes($cap))",
+      "      Add-ZipFileEntry $zip 'package.json' ([System.Text.Encoding]::UTF8.GetBytes($pkg))",
+      "      Add-ZipFileEntry $zip 'BUILD-APK-STEPS.txt' ([System.Text.Encoding]::UTF8.GetBytes($guide))",
+      "      Add-ZipDirectory $zip $rootFull 'www'",
+      "    } else {",
+      "      $candExe = if (-not [string]::IsNullOrWhiteSpace($ExePath) -and (Test-Path $ExePath -PathType Leaf)) { $ExePath } else { Join-Path $WorkDir 'ReScrap.exe' }",
+      "      if (Test-Path $candExe -PathType Leaf) { Add-ZipFileEntry $zip 'ReScrap.exe' ([System.IO.File]::ReadAllBytes($candExe)) }",
+      "      foreach ($extra in @('Open ReScrap (Mac).command', 'Read Me First.txt')) {",
+      "        $ep = Join-Path $WorkDir $extra",
+      "        if (Test-Path $ep -PathType Leaf) { Add-ZipFileEntry $zip $extra ([System.IO.File]::ReadAllBytes($ep)) }",
+      "      }",
+      "      Add-ZipDirectory $zip $rootFull 'app'",
+      "      Add-ZipDirectory $zip (Join-Path $WorkDir 'runtime') 'runtime'",
+      "    }",
+      "  } finally {",
+      "    $zip.Dispose()",
+      "  }",
+      "  $out = $ms.ToArray()",
+      "  $ms.Dispose()",
+      "  return $out",
+      "}",
+      "",
+      "function Handle-Client($client) {",
+      "  try {",
+      "    $client.ReceiveTimeout = 1500",
+      "    $client.SendTimeout = 15000",
+      "    $stream = $client.GetStream()",
+      "    $waitCount = 0",
+      "    while (-not $stream.DataAvailable -and $waitCount -lt 35) {",
+      "      Start-Sleep -Milliseconds 10",
+      "      $waitCount++",
+      "    }",
+      "    if (-not $stream.DataAvailable) { return }",
+      "    $buf = New-Object byte[] 16384",
+      "    $bytesRead = $stream.Read($buf, 0, $buf.Length)",
+      "    if ($bytesRead -le 0) { return }",
+      "    $rawReq = [System.Text.Encoding]::ASCII.GetString($buf, 0, $bytesRead)",
+      "    $reqLine = ($rawReq -split \"`r?`n\")[0]",
+      "    if ([string]::IsNullOrWhiteSpace($reqLine)) { return }",
+      "    $parts = $reqLine.Split(' ')",
+      "    $method = if ($parts.Length -ge 1) { $parts[0].ToUpperInvariant() } else { 'GET' }",
+      "    $headOnly = ($method -eq 'HEAD')",
+      "    $rawTarget = if ($parts.Length -ge 2) { $parts[1] } else { '/' }",
+      "    $qSplit = $rawTarget.Split('?')",
+      "    $cleanTarget = $qSplit[0].Split('#')[0]",
+      "    $queryStr = if ($qSplit.Length -ge 2) { $qSplit[1].Split('#')[0] } else { '' }",
+      "    $urlPath = [System.Uri]::UnescapeDataString($cleanTarget)",
+      "",
+      "    if ($urlPath -eq '/api/health') {",
+      "      $json = [System.Text.Encoding]::UTF8.GetBytes('{\"status\":\"ok\",\"app\":\"rescrap-standalone\"}')",
+      "      Send-HttpBytes $stream '200 OK' 'application/json; charset=utf-8' $json $headOnly",
+      "      return",
+      "    }",
+      "    if ($urlPath -eq '/api/config/ai-limits') {",
+      "      $json = [System.Text.Encoding]::UTF8.GetBytes('{\"maxAiCallsPerUserPerDay\":8,\"cacheTtlHours\":24,\"persistenceMode\":\"standalone\"}')",
+      "      Send-HttpBytes $stream '200 OK' 'application/json; charset=utf-8' $json $headOnly",
+      "      return",
+      "    }",
+      "    if ($urlPath -eq '/api/download/app-bundle') {",
+      "      $dlTarget = 'pc'",
+      "      foreach ($kv in ($queryStr -split '&')) {",
+      "        if ($kv -like 'target=*') { $dlTarget = [System.Uri]::UnescapeDataString($kv.Substring(7)).ToLowerInvariant() }",
+      "      }",
+      "      if ($dlTarget -eq 'exe') {",
+      "        $candExe = if (-not [string]::IsNullOrWhiteSpace($ExePath) -and (Test-Path $ExePath -PathType Leaf)) { $ExePath } else { Join-Path $WorkDir 'ReScrap.exe' }",
+      "        if (Test-Path $candExe -PathType Leaf) {",
+      "          $exeBytes = [System.IO.File]::ReadAllBytes($candExe)",
+      "          Send-HttpBytes $stream '200 OK' 'application/octet-stream' $exeBytes $headOnly \"Content-Disposition: attachment; filename=`\"ReScrap.exe`\"`r`n\"",
+      "          return",
+      "        }",
+      "      }",
+      "      $zipBytes = Build-LocalBundleZip $dlTarget",
+      "      $fname = if ($dlTarget -eq 'android') { 'ReScrap-Android-APK-Project.zip' } else { 'ReScrap-App.zip' }",
+      "      Send-HttpBytes $stream '200 OK' 'application/zip' $zipBytes $headOnly \"Content-Disposition: attachment; filename=`\"$fname`\"`r`n\"",
+      "      return",
+      "    }",
+      "    if ($urlPath.StartsWith('/api/')) {",
+      "      $json = [System.Text.Encoding]::UTF8.GetBytes('{\"success\":false,\"error\":\"CLOUD_DEPLOY_NEEDED\",\"message\":\"AI vision & voice tools require a deployed Cloud Run link. Rates, bookings, downloads, and account sign-in work locally.\"}')",
+      "      Send-HttpBytes $stream '503 Service Unavailable' 'application/json; charset=utf-8' $json $headOnly",
+      "      return",
+      "    }",
+      "",
+      "    $rel = $urlPath.TrimStart('/').Replace('/', [System.IO.Path]::DirectorySeparatorChar)",
+      "    if ([string]::IsNullOrWhiteSpace($rel) -or $rel -eq 'index.html') {",
+      "      $candidate = $indexFile",
+      "    } else {",
+      "      $candidate = [System.IO.Path]::GetFullPath((Join-Path $rootFull $rel))",
+      "      if (-not $candidate.StartsWith($rootFull, [System.StringComparison]::OrdinalIgnoreCase)) {",
+      "        $candidate = $indexFile",
+      "      }",
+      "      if (-not (Test-Path $candidate -PathType Leaf)) {",
+      "        $extCheck = [System.IO.Path]::GetExtension($candidate)",
+      "        if (-not [string]::IsNullOrWhiteSpace($extCheck)) {",
+      "          $notFound = [System.Text.Encoding]::UTF8.GetBytes('Not Found')",
+      "          Send-HttpBytes $stream '404 Not Found' 'text/plain; charset=utf-8' $notFound $headOnly",
+      "          return",
+      "        }",
+      "        $candidate = $indexFile",
+      "      }",
+      "    }",
+      "",
+      "    $ext = [System.IO.Path]::GetExtension($candidate).ToLowerInvariant()",
+      "    $ctype = if ($mimeMap.ContainsKey($ext)) { $mimeMap[$ext] } else { 'application/octet-stream' }",
+      "    $bytes = [System.IO.File]::ReadAllBytes($candidate)",
+      "    Send-HttpBytes $stream '200 OK' $ctype $bytes $headOnly",
+      "  } catch {",
+      "  } finally {",
+      "    try { $client.Close() } catch {}",
+      "  }",
+      "}",
+      "",
+      "try {",
+      "  while ($true) {",
+      "    $didWork = $false",
+      "    try {",
+      "      if ($v4.Pending()) {",
+      "        $c4 = $v4.AcceptTcpClient()",
+      "        Handle-Client $c4",
+      "        $didWork = $true",
+      "      }",
+      "    } catch {}",
+      "    try {",
+      "      if ($null -ne $v6 -and $v6.Pending()) {",
+      "        $c6 = $v6.AcceptTcpClient()",
+      "        Handle-Client $c6",
+      "        $didWork = $true",
+      "      }",
+      "    } catch {}",
+      "    if (-not $didWork) {",
+      "      Start-Sleep -Milliseconds 10",
+      "    }",
+      "  }",
+      "} finally {",
+      "  try { $v4.Stop() } catch {}",
+      "  if ($null -ne $v6) { try { $v6.Stop() } catch {} }",
+      "}",
+    ].join("\r\n");
+  }
+
+  function buildExeBootstrapPowerShell(): string {
+    return [
+      "$ErrorActionPreference = 'Stop'",
+      "try {",
+      "  Add-Type -AssemblyName System.IO.Compression",
+      "  Add-Type -AssemblyName System.IO.Compression.FileSystem",
+      "  $exe = $env:RESCRAP_EXE_PATH",
+      "  if ([string]::IsNullOrWhiteSpace($exe) -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Launcher path not found.' }",
+      "  $dir = Split-Path -Parent $exe",
+      "  $workDir = $dir",
+      "  if (-not (Test-Path -LiteralPath (Join-Path $dir 'runtime\\launch-app.ps1') -PathType Leaf)) {",
+      "    $fi = Get-Item -LiteralPath $exe",
+      "    $ver = \"$($fi.Length)_$($fi.LastWriteTimeUtc.Ticks)\"",
+      "    $workDir = Join-Path $env:LOCALAPPDATA \"ReScrap\\app_$ver\"",
+      "    if (-not (Test-Path -LiteralPath (Join-Path $workDir 'runtime\\launch-app.ps1') -PathType Leaf)) {",
+      "      New-Item -ItemType Directory -Path $workDir -Force | Out-Null",
+      "      $workPrefix = [System.IO.Path]::GetFullPath($workDir).TrimEnd('\\') + '\\'",
+      "      $fs = [System.IO.File]::OpenRead($exe)",
+      "      try {",
+      "        $zip = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Read)",
+      "        try {",
+      "          foreach ($entry in $zip.Entries) {",
+      "            $rel = $entry.FullName.Replace('/', '\\').TrimStart('\\')",
+      "            if ([string]::IsNullOrWhiteSpace($rel)) { continue }",
+      "            $dest = [System.IO.Path]::GetFullPath((Join-Path $workDir $rel))",
+      "            if (-not $dest.StartsWith($workPrefix, [System.StringComparison]::OrdinalIgnoreCase)) { continue }",
+      "            if ([string]::IsNullOrEmpty($entry.Name)) {",
+      "              New-Item -ItemType Directory -Path $dest -Force | Out-Null",
+      "            } else {",
+      "              $parent = Split-Path -Parent $dest",
+      "              if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }",
+      "              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)",
+      "            }",
+      "          }",
+      "        } finally { $zip.Dispose() }",
+      "      } finally { $fs.Dispose() }",
+      "    }",
+      "  }",
+      "  $launcher = Join-Path $workDir 'runtime\\launch-app.ps1'",
+      "  & $launcher -WorkDir $workDir -ExePath $exe",
+      "} catch {",
+      "  try {",
+      "    $ws = New-Object -ComObject WScript.Shell",
+      "    $ws.Popup(\"ReScrap could not start:`r`n$($_.Exception.Message)\", 0, 'ReScrap', 16) | Out-Null",
+      "  } catch {}",
+      "}",
+    ].join("\n");
+  }
+
+  function buildStandaloneLaunchPs1(cloudUrl?: string): string {
+    const openBrowserBlock = [
+      "function Open-ReScrapWindow([string]$url) {",
+      "  $browsers = @(",
+      "    (Join-Path $env:ProgramFiles 'Google\\Chrome\\Application\\chrome.exe'),",
+      "    (Join-Path $env:LocalAppData 'Google\\Chrome\\Application\\chrome.exe'),",
+      "    (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\\Edge\\Application\\msedge.exe'),",
+      "    (Join-Path $env:ProgramFiles 'Microsoft\\Edge\\Application\\msedge.exe')",
+      "  )",
+      "  foreach ($b in $browsers) {",
+      "    if (-not [string]::IsNullOrWhiteSpace($b) -and (Test-Path -LiteralPath $b -PathType Leaf)) {",
+      "      Start-Process -FilePath $b -ArgumentList @(\"--app=$url\", '--window-size=1280,860')",
+      "      return",
+      "    }",
+      "  }",
+      "  Start-Process $url",
+      "}",
+    ];
+
+    if (cloudUrl) {
+      const escapedUrl = cloudUrl.replace(/'/g, "''");
+      return [
+        "param(",
+        "  [string]$WorkDir = '',",
+        "  [string]$ExePath = ''",
+        ")",
+        ...openBrowserBlock,
+        `Open-ReScrapWindow '${escapedUrl}'`,
+      ].join("\r\n");
+    }
+
+    return [
+      "param(",
+      "  [Parameter(Mandatory=$true)][string]$WorkDir,",
+      "  [string]$ExePath = ''",
+      ")",
+      "$ErrorActionPreference = 'Continue'",
+      ...openBrowserBlock,
+      "$appDir = Join-Path $WorkDir 'app'",
+      "$runtimeDir = Join-Path $WorkDir 'runtime'",
+      "if (-not (Test-Path -LiteralPath (Join-Path $appDir 'index.html') -PathType Leaf)) {",
+      "  $ws = New-Object -ComObject WScript.Shell",
+      "  $ws.Popup('ReScrap app files are missing. Please re-download ReScrap.exe from Get App.', 0, 'ReScrap', 16) | Out-Null",
+      "  exit 1",
+      "}",
+      "Get-ChildItem -LiteralPath $WorkDir -Recurse -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue",
+      "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and ($_.CommandLine -like '*local-server.mjs*' -or $_.CommandLine -like '*server.ps1*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+      "$urlFile = Join-Path $env:TEMP 'rescrap_local_url.txt'",
+      "if (Test-Path -LiteralPath $urlFile) { Remove-Item -LiteralPath $urlFile -Force -ErrorAction SilentlyContinue }",
+      "",
+      "$nodeCmd = Get-Command node -ErrorAction SilentlyContinue",
+      "$nodeSrv = Join-Path $runtimeDir 'local-server.mjs'",
+      "$psSrv = Join-Path $runtimeDir 'server.ps1'",
+      "if ($null -ne $nodeCmd -and (Test-Path -LiteralPath $nodeSrv -PathType Leaf)) {",
+      "  $nodeArgs = \"`\"$nodeSrv`\" `\"$appDir`\" `\"$urlFile`\" `\"$WorkDir`\" `\"$ExePath`\"\"",
+      "  Start-Process -FilePath $nodeCmd.Source -ArgumentList $nodeArgs -WindowStyle Hidden",
+      "} else {",
+      "  $psArgs = \"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `\"$psSrv`\" -AppDir `\"$appDir`\" -PortFile `\"$urlFile`\" -WorkDir `\"$WorkDir`\" -ExePath `\"$ExePath`\"\"",
+      "  Start-Process -FilePath 'powershell.exe' -ArgumentList $psArgs -WindowStyle Hidden",
+      "}",
+      "",
+      "$verifiedUrl = ''",
+      "$wc = New-Object System.Net.WebClient",
+      "$wc.Proxy = $null",
+      "$wc.Encoding = [System.Text.Encoding]::UTF8",
+      "for ($i = 0; $i -lt 45; $i++) {",
+      "  if (Test-Path -LiteralPath $urlFile -PathType Leaf) {",
+      "    $u = (Get-Content -LiteralPath $urlFile -Raw -ErrorAction SilentlyContinue).Trim()",
+      "    if (-not [string]::IsNullOrWhiteSpace($u)) {",
+      "      foreach ($cand in @($u, ($u -replace '://localhost:', '://127.0.0.1:'))) {",
+      "        try {",
+      "          $h = $wc.DownloadString($cand + '/api/health')",
+      "          $html = $wc.DownloadString($cand + '/')",
+      "          if ($h -like '*rescrap-standalone*' -and $html -like '*ReScrap*') {",
+      "            $verifiedUrl = $cand",
+      "            break",
+      "          }",
+      "        } catch {}",
+      "      }",
+      "      if (-not [string]::IsNullOrWhiteSpace($verifiedUrl)) { break }",
+      "    }",
+      "  }",
+      "  Start-Sleep -Milliseconds 250",
+      "}",
+      "",
+      "if ([string]::IsNullOrWhiteSpace($verifiedUrl)) {",
+      "  $ws = New-Object -ComObject WScript.Shell",
+      "  $ws.Popup('Could not start the ReScrap local app server. Please try running ReScrap.exe again.', 0, 'ReScrap', 16) | Out-Null",
+      "  exit 1",
+      "}",
+      "Open-ReScrapWindow $verifiedUrl",
+    ].join("\r\n");
+  }
+
+  function buildStandaloneMacCommand(): string {
+    return [
+      "#!/bin/bash",
+      'cd "$(dirname "$0")"',
+      'WORK_DIR="$(pwd)"',
+      'APP_DIR="$WORK_DIR/app"',
+      'PORT_FILE="/tmp/rescrap_local_url.txt"',
+      'rm -f "$PORT_FILE"',
+      'python3 - "$APP_DIR" "$PORT_FILE" "$WORK_DIR" << \'PYEOF\' >/dev/null 2>&1 &',
+      "import http.server, io, json, os, socket, socketserver, sys, threading, urllib.parse, zipfile",
+      "app_dir = os.path.abspath(sys.argv[1])",
+      "port_file = sys.argv[2]",
+      "work_dir = os.path.abspath(sys.argv[3])",
+      "def add_dir(zf, src, prefix):",
+      "    if not os.path.isdir(src): return",
+      "    for root, _, files in os.walk(src):",
+      "        for f in files:",
+      "            fp = os.path.join(root, f)",
+      "            rel = os.path.relpath(fp, src).replace(os.sep, '/')",
+      "            zf.write(fp, f'{prefix}/{rel}' if prefix else rel)",
+      "class Handler(http.server.SimpleHTTPRequestHandler):",
+      "    def __init__(self, *args, **kwargs):",
+      "        super().__init__(*args, directory=app_dir, **kwargs)",
+      "    def log_message(self, format, *args):",
+      "        pass",
+      "    def send_bytes(self, code, ctype, data, extra=None):",
+      "        self.send_response(code)",
+      "        self.send_header('Content-Type', ctype)",
+      "        self.send_header('Content-Length', str(len(data)))",
+      "        self.send_header('Cache-Control', 'no-store')",
+      "        if extra:",
+      "            for k, v in extra.items(): self.send_header(k, v)",
+      "        self.end_headers()",
+      "        self.wfile.write(data)",
+      "    def do_GET(self):",
+      "        parsed = urllib.parse.urlparse(self.path)",
+      "        path = parsed.path",
+      "        if path == '/api/health':",
+      "            return self.send_bytes(200, 'application/json', b'{\"status\":\"ok\",\"app\":\"rescrap-standalone\"}')",
+      "        if path == '/api/config/ai-limits':",
+      "            return self.send_bytes(200, 'application/json', b'{\"maxAiCallsPerUserPerDay\":8,\"cacheTtlHours\":24,\"persistenceMode\":\"standalone\"}')",
+      "        if path == '/api/download/app-bundle':",
+      "            qs = urllib.parse.parse_qs(parsed.query)",
+      "            target = (qs.get('target', ['pc'])[0]).lower()",
+      "            exe_path = os.path.join(work_dir, 'ReScrap.exe')",
+      "            if target == 'exe' and os.path.isfile(exe_path):",
+      "                return self.send_bytes(200, 'application/octet-stream', open(exe_path, 'rb').read(), {'Content-Disposition': 'attachment; filename=\"ReScrap.exe\"'})",
+      "            buf = io.BytesIO()",
+      "            with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:",
+      "                if target == 'android':",
+      "                    zf.writestr('capacitor.config.json', json.dumps({'appId':'com.rescrap.app','appName':'ReScrap','webDir':'www','android':{'allowMixedContent':False}}, indent=2))",
+      "                    zf.writestr('package.json', json.dumps({'name':'rescrap-android-app','version':'1.0.0','private':True,'dependencies':{'@capacitor/android':'^7.0.0','@capacitor/cli':'^7.0.0','@capacitor/core':'^7.0.0'}}, indent=2))",
+      "                    zf.writestr('BUILD-APK-STEPS.txt', '1. npm install\\n2. npx cap add android\\n3. npx cap sync android\\n4. npx cap open android\\n')",
+      "                    add_dir(zf, app_dir, 'www')",
+      "                    fname = 'ReScrap-Android-APK-Project.zip'",
+      "                else:",
+      "                    for extra in ('ReScrap.exe', 'Open ReScrap (Mac).command', 'Read Me First.txt'):",
+      "                        ep = os.path.join(work_dir, extra)",
+      "                        if os.path.isfile(ep): zf.write(ep, extra)",
+      "                    add_dir(zf, app_dir, 'app')",
+      "                    add_dir(zf, os.path.join(work_dir, 'runtime'), 'runtime')",
+      "                    fname = 'ReScrap-App.zip'",
+      "            return self.send_bytes(200, 'application/zip', buf.getvalue(), {'Content-Disposition': f'attachment; filename=\"{fname}\"'})",
+      "        rel = path.lstrip('/')",
+      "        candidate = os.path.join(app_dir, rel)",
+      "        if rel and not os.path.isfile(candidate) and '.' not in os.path.basename(rel):",
+      "            self.path = '/index.html'",
+      "        return super().do_GET()",
+      "class ThreadingServer4(socketserver.ThreadingMixIn, http.server.HTTPServer):",
+      "    allow_reuse_address = True",
+      "    daemon_threads = True",
+      "class ThreadingServer6(ThreadingServer4):",
+      "    address_family = socket.AF_INET6",
+      "for port in range(4173, 4250):",
+      "    try:",
+      "        httpd4 = ThreadingServer4(('127.0.0.1', port), Handler)",
+      "        try:",
+      "            httpd6 = ThreadingServer6(('::1', port), Handler)",
+      "            threading.Thread(target=httpd6.serve_forever, daemon=True).start()",
+      "        except OSError:",
+      "            pass",
+      "        with open(port_file, 'w') as f:",
+      "            f.write(f'http://localhost:{port}')",
+      "        httpd4.serve_forever()",
+      "        break",
+      "    except OSError:",
+      "        continue",
+      "PYEOF",
+      "for i in $(seq 1 25); do",
+      '  [ -s "$PORT_FILE" ] && break',
+      "  sleep 0.2",
+      "done",
+      'APP_URL=$(cat "$PORT_FILE" 2>/dev/null || echo "http://localhost:4173")',
+      'if [ -d "/Applications/Google Chrome.app" ]; then',
+      '  /Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome --app="$APP_URL" --window-size=1280,860 >/dev/null 2>&1 &',
+      'elif [ -d "/Applications/Microsoft Edge.app" ]; then',
+      '  /Applications/Microsoft\\ Edge.app/Contents/MacOS/Microsoft\\ Edge --app="$APP_URL" --window-size=1280,860 >/dev/null 2>&1 &',
+      "else",
+      '  open "$APP_URL"',
+      "fi",
+    ].join("\n");
+  }
+
+  function buildSelfContainedWindowsExe(
+    distEntries: Array<{ name: string; content: Buffer }>,
+    cloudUrl?: string
+  ): Buffer {
+    const peHeader = buildWindowsLauncherPeHeader(buildExeBootstrapPowerShell());
+    const readmeText = cloudUrl
+      ? [
+          "ReScrap Desktop App (Cloud Sync Edition)",
+          "========================================",
+          `Connected to: ${cloudUrl}`,
+        ].join("\r\n")
+      : [
+          "ReScrap Desktop App (Standalone Edition)",
+          "========================================",
+          "",
+          "Double-click ReScrap.exe to open the standalone ReScrap desktop app.",
+          "Signed out by default, with full in-app downloads included.",
+        ].join("\r\n");
+
+    const payloadEntries: Array<{ name: string; content: string | Buffer }> = cloudUrl
+      ? [
+          { name: "runtime/launch-app.ps1", content: buildStandaloneLaunchPs1(cloudUrl) },
+          { name: "Read Me First.txt", content: readmeText },
+        ]
+      : [
+          { name: "runtime/launch-app.ps1", content: buildStandaloneLaunchPs1() },
+          { name: "runtime/local-server.mjs", content: buildStandaloneNodeServer() },
+          { name: "runtime/server.ps1", content: buildStandalonePowerShellServer() },
+          { name: "Open ReScrap (Mac).command", content: buildStandaloneMacCommand() },
+          { name: "Read Me First.txt", content: readmeText },
+          ...distEntries,
+        ];
+
+    const payloadZip = buildZipArchive(payloadEntries, peHeader.length);
+    return Buffer.concat([peHeader, payloadZip]);
+  }
+
+  function buildWindowsBat(resolvedLiveUrl: string): string {
+    return [
+      "@echo off",
+      "title ReScrap Desktop App",
+      `set "APP_URL=${resolvedLiveUrl}"`,
+      'if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" (',
+      '  start "" "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" --app="%APP_URL%" --window-size=1280,860',
+      "  exit /b 0",
+      ")",
+      'if exist "%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe" (',
+      '  start "" "%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe" --app="%APP_URL%" --window-size=1280,860',
+      "  exit /b 0",
+      ")",
+      'if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" (',
+      '  start "" "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" --app="%APP_URL%" --window-size=1280,860',
+      "  exit /b 0",
+      ")",
+      'if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" (',
+      '  start "" "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" --app="%APP_URL%" --window-size=1280,860',
+      "  exit /b 0",
+      ")",
+      'start "" "%APP_URL%"',
+    ].join("\r\n");
+  }
+
+  function buildMacCommand(resolvedLiveUrl: string): string {
+    return [
+      "#!/bin/bash",
+      `APP_URL="${resolvedLiveUrl}"`,
+      'if [ -d "/Applications/Google Chrome.app" ]; then',
+      '  /Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome --app="$APP_URL" --window-size=1280,860 >/dev/null 2>&1 &',
+      'elif [ -d "/Applications/Microsoft Edge.app" ]; then',
+      '  /Applications/Microsoft\\ Edge.app/Contents/MacOS/Microsoft\\ Edge --app="$APP_URL" --window-size=1280,860 >/dev/null 2>&1 &',
+      "else",
+      '  open "$APP_URL"',
+      "fi",
+    ].join("\n");
+  }
+
+  function buildUniversalHtmlLauncher(resolvedLiveUrl: string): string {
+    const safeEscapedUrl = JSON.stringify(resolvedLiveUrl);
+    return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ReScrap — Live App Launcher</title>
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0F1714; color: #F1F5F3; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; box-sizing: border-box; }
+    .card { max-width: 440px; width: 100%; background: #182420; border: 1px solid #263630; border-radius: 22px; padding: 28px; text-align: center; box-shadow: 0 24px 48px rgba(0,0,0,0.45); }
+    .badge { display: inline-block; padding: 5px 12px; border-radius: 999px; background: #1B4332; color: #4ADE80; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 14px; }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    p { margin: 0 0 20px; font-size: 13px; color: #94A39E; line-height: 1.55; }
+    a.btn { display: block; padding: 13px 18px; border-radius: 12px; background: #F59E0B; color: #111827; font-weight: 700; font-size: 14px; text-decoration: none; margin-bottom: 12px; }
+    .note { font-size: 11px; color: #94A39E; background: #0F1714; border: 1px solid #263630; border-radius: 12px; padding: 12px; text-align: left; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">Live Sync Connected</div>
+    <h1>ReScrap App</h1>
+    <p>Opening live ReScrap application. Every code or rate update made in AI Studio appears automatically.</p>
+    <a class="btn" id="openBtn" href="#">Open ReScrap Now</a>
+    <div class="note">
+      <strong>Tip (PC &amp; Android):</strong> Once opened in Chrome or Edge, tap the <strong>Install App</strong> button (or browser menu &rarr; Install App / Add to Home Screen) to pin a standalone app icon with no browser bar.
+    </div>
+  </div>
+  <script>
+    var url = ${safeEscapedUrl};
+    document.getElementById("openBtn").href = url;
+    setTimeout(function () { window.location.replace(url); }, 600);
+  </script>
+</body>
+</html>`;
+  }
+
+  // Primary browser-safe download route (.exe, .zip & .html)
+  app.get("/api/download/app-bundle", async (req, res) => {
+    const target = String(req.query.target || "pc").toLowerCase();
+    const resolvedLiveUrl = resolveSafeLiveUrl(req);
+    const hasPublicDeployedUrl = !isAiStudioHostedUrl(resolvedLiveUrl);
+
+    if (!hasPublicDeployedUrl && (target === "pc" || target === "exe" || target === "android")) {
+      await ensureStandaloneDistBuilt();
+    }
+
+    const distEntries =
+      target === "pc" || target === "exe"
+        ? collectDistEntries("app")
+        : target === "android"
+        ? collectDistEntries("www")
+        : [];
+
+    if (target === "exe") {
+      const exeBuf =
+        !hasPublicDeployedUrl && distEntries.length > 0
+          ? buildSelfContainedWindowsExe(distEntries)
+          : buildSelfContainedWindowsExe([], resolvedLiveUrl);
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Disposition", 'attachment; filename="ReScrap.exe"');
+      res.setHeader("Cache-Control", "no-store");
+      return res.send(exeBuf);
+    }
+
+    if (target === "launcher") {
+      const html = buildUniversalHtmlLauncher(resolvedLiveUrl);
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="ReScrap-App-Launcher.html"');
+      res.setHeader("Cache-Control", "no-store");
+      return res.send(html);
+    }
+
+    if (target === "android") {
+      const useStandaloneWww = !hasPublicDeployedUrl && distEntries.length > 0;
+      const capacitorConfig = JSON.stringify(
+        useStandaloneWww
+          ? {
+              appId: "com.rescrap.app",
+              appName: "ReScrap",
+              webDir: "www",
+              android: {
+                allowMixedContent: false,
+              },
+            }
+          : {
+              appId: "com.rescrap.app",
+              appName: "ReScrap",
+              webDir: "www",
+              server: {
+                url: resolvedLiveUrl,
+                cleartext: false,
+              },
+              android: {
+                allowMixedContent: false,
+              },
+            },
+        null,
+        2
+      );
+
+      const androidPkg = JSON.stringify(
+        {
+          name: "rescrap-android-app",
+          version: "1.0.0",
+          private: true,
+          description: "ReScrap Android APK project",
+          scripts: {
+            "sync:android": "npx cap sync android",
+            "open:android": "npx cap open android",
+          },
+          dependencies: {
+            "@capacitor/android": "^7.0.0",
+            "@capacitor/cli": "^7.0.0",
+            "@capacitor/core": "^7.0.0",
+          },
+        },
+        null,
+        2
+      );
+
+      const androidGuide = [
+        "ReScrap Android App Setup",
+        "=========================",
+        "",
+        useStandaloneWww
+          ? "Bundled offline-ready web assets inside www/ (works right out of the box without any 'App not found' screen)."
+          : `Live Server URL: ${resolvedLiveUrl}`,
+        "",
+        "HOW TO BUILD AN APK FILE:",
+        "1. Extract this ZIP into a folder on your PC (with Node.js and Android Studio installed).",
+        "2. Run in terminal:",
+        "     npm install",
+        "     npx cap add android",
+        "     npx cap sync android",
+        "     npx cap open android",
+        "3. In Android Studio: Build -> Build Bundle(s) / APK(s) -> Build APK(s).",
+      ].join("\r\n");
+
+      const androidZipEntries: Array<{ name: string; content: string | Buffer }> = [
+        { name: "capacitor.config.json", content: capacitorConfig },
+        { name: "package.json", content: androidPkg },
+        { name: "BUILD-APK-STEPS.txt", content: androidGuide },
+        ...(useStandaloneWww
+          ? distEntries
+          : [{ name: "www/index.html", content: buildUniversalHtmlLauncher(resolvedLiveUrl) }]),
+      ];
+
+      const zipBuf = buildZipArchive(androidZipEntries);
+
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", 'attachment; filename="ReScrap-Android-APK-Project.zip"');
+      res.setHeader("Cache-Control", "no-store");
+      return res.send(zipBuf);
+    }
+
+    if (!hasPublicDeployedUrl && distEntries.length > 0) {
+      const pcStandaloneReadme = [
+        "ReScrap Desktop App (Standalone Edition)",
+        "========================================",
+        "",
+        "WINDOWS:",
+        '1. Double-click "ReScrap.exe" (you can also move ReScrap.exe to your Desktop!).',
+        "2. ReScrap opens right away in its own desktop window — signed out by default,",
+        "   with in-app Get App downloads included.",
+        "",
+        "MAC:",
+        "1. Unzip this folder.",
+        '2. Double-click "Open ReScrap (Mac).command".',
+        "",
+        "WANT CLOUD AUTO-UPDATES FROM ANYWHERE?",
+        "Click Deploy in Google AI Studio, paste your public .run.app link in Get App,",
+        "and re-download to connect the desktop app to your cloud server.",
+      ].join("\r\n");
+
+      const exeBuf = buildSelfContainedWindowsExe(distEntries);
+      const zipBuf = buildZipArchive([
+        { name: "ReScrap.exe", content: exeBuf },
+        { name: "Open ReScrap (Mac).command", content: buildStandaloneMacCommand() },
+        { name: "Read Me First.txt", content: pcStandaloneReadme },
+        { name: "runtime/launch-app.ps1", content: buildStandaloneLaunchPs1() },
+        { name: "runtime/local-server.mjs", content: buildStandaloneNodeServer() },
+        { name: "runtime/server.ps1", content: buildStandalonePowerShellServer() },
+        ...distEntries,
+      ]);
+
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", 'attachment; filename="ReScrap-App.zip"');
+      res.setHeader("Cache-Control", "no-store");
+      return res.send(zipBuf);
+    }
+
+    const pcReadme = [
+      "ReScrap App - Quick Start",
+      "=========================",
+      "",
+      "WINDOWS:",
+      '1. Double-click "ReScrap.exe".',
+      "",
+      "MAC:",
+      '1. Double-click "Open ReScrap (Mac).command".',
+      "",
+      "EVERY UPDATE STAYS IN SYNC:",
+      `Connected to: ${resolvedLiveUrl}`,
+      "Whenever you open the app, it automatically loads the latest version.",
+    ].join("\r\n");
+
+    const cloudExeBuf = buildSelfContainedWindowsExe([], resolvedLiveUrl);
+    const zipBuf = buildZipArchive([
+      { name: "ReScrap.exe", content: cloudExeBuf },
+      { name: "Open ReScrap (Mac).command", content: buildMacCommand(resolvedLiveUrl) },
+      { name: "Open ReScrap (Browser).html", content: buildUniversalHtmlLauncher(resolvedLiveUrl) },
+      { name: "Read Me First.txt", content: pcReadme },
+    ]);
+
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", 'attachment; filename="ReScrap-App.zip"');
+    res.setHeader("Cache-Control", "no-store");
+    return res.send(zipBuf);
+  });
+
+  // Legacy endpoint preserved for backward compatibility
+  app.get("/api/download/desktop-app", (req, res) => {
+    const platform = String(req.query.platform || "windows").toLowerCase();
+    const resolvedLiveUrl = resolveSafeLiveUrl(req);
+
+    if (platform === "windows-cmd") {
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="ReScrap-Desktop-App.bat"');
+      return res.send(buildWindowsBat(resolvedLiveUrl));
+    }
+    if (platform === "mac") {
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="ReScrap-Desktop-App.command"');
+      return res.send(buildMacCommand(resolvedLiveUrl));
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="ReScrap-App-Launcher.html"');
+    return res.send(buildUniversalHtmlLauncher(resolvedLiveUrl));
+  });
+
   // Vite middleware for development vs static asset serving in production
   if (process.env.NODE_ENV !== "production") {
+    if (!process.env.DISABLE_HMR) {
+      process.env.DISABLE_HMR = "true";
+    }
+    if (process.env.DISABLE_HMR === "true") {
+      app.get("/@vite/client", (_req, res) => {
+        res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store");
+        res.send(`import "/@vite/env";
+const sheetsMap = new Map();
+if (typeof document !== "undefined") {
+  document.querySelectorAll("style[data-vite-dev-id]").forEach((el) => {
+    sheetsMap.set(el.getAttribute("data-vite-dev-id"), el);
+  });
+}
+const cspNonce =
+  typeof document !== "undefined"
+    ? document.querySelector("meta[property=csp-nonce]")?.nonce
+    : undefined;
+let lastInsertedStyle;
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement("style");
+    style.setAttribute("type", "text/css");
+    style.setAttribute("data-vite-dev-id", id);
+    style.textContent = content;
+    if (cspNonce) {
+      style.setAttribute("nonce", cspNonce);
+    }
+    if (!lastInsertedStyle) {
+      document.head.appendChild(style);
+      setTimeout(() => {
+        lastInsertedStyle = undefined;
+      }, 0);
+    } else {
+      lastInsertedStyle.insertAdjacentElement("afterend", style);
+    }
+    lastInsertedStyle = style;
+  } else {
+    style.textContent = content;
+  }
+  sheetsMap.set(id, style);
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(url, queryToInject) {
+  if (url[0] !== "." && url[0] !== "/") {
+    return url;
+  }
+  const pathname = url.replace(/[?#].*$/, "");
+  const { search, hash } = new URL(url, "http://vite.dev");
+  return \`\${pathname}?\${queryToInject}\${search ? "&" + search.slice(1) : ""}\${hash || ""}\`;
+}
+const BaseHTMLElement = globalThis.HTMLElement || class {};
+export class ErrorOverlay extends BaseHTMLElement {}
+`);
+      });
+    }
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+      },
       appType: "spa",
     });
     app.use(vite.middlewares);
@@ -2139,6 +3394,11 @@ Include every single itemId in the input list with realistic INR/kg wholesale ma
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    if (process.env.NODE_ENV !== "production") {
+      setTimeout(() => {
+        void ensureStandaloneDistBuilt();
+      }, 1500);
+    }
   });
 }
 

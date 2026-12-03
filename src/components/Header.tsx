@@ -13,6 +13,7 @@ import {
 import { useLiteMode } from '../context/LiteModeContext';
 import { soundFx } from '../services/soundFx';
 import { UserProfile } from '../types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export type AppView =
   | 'landing'
@@ -160,8 +161,9 @@ export const Header: React.FC<HeaderProps> = ({
               })}
             </nav>
 
-            {/* Zone 3: Single Primary Action */}
-            <div className="shrink-0">
+            {/* Zone 3: Install App & Primary Action */}
+            <div className="shrink-0 flex items-center gap-2.5">
+              <PWAInstallButton />
               <button
                 id="header-book-pickup-cta"
                 type="button"
@@ -211,6 +213,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         <div className="flex items-center gap-1 shrink-0">
+          <PWAInstallButton compact />
           <button
             type="button"
             onClick={toggleLiteMode}

@@ -5,8 +5,14 @@ import {
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  fetchSignInMethodsForEmail,
+  updateProfile,
   signOut,
   onAuthStateChanged,
+  setPersistence,
+  browserSessionPersistence,
   type User as FirebaseUser,
 } from 'firebase/auth';
 import {
@@ -44,9 +50,27 @@ import residentPortraitImg from '../assets/images/resident_portrait_editorial_17
 // Initialize Firebase App
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 
-// Initialize Auth
+// Initialize Auth (start fresh windows/launches signed out; preserve sign-in across in-session reloads)
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export const authSessionReady: Promise<void> = (async () => {
+  if (typeof window === 'undefined') return;
+  try {
+    await auth.authStateReady();
+    const isExistingTabSession = window.sessionStorage.getItem('rescrap_auth_session') === '1';
+    if (!isExistingTabSession) {
+      window.sessionStorage.setItem('rescrap_auth_session', '1');
+      if (auth.currentUser) {
+        await signOut(auth);
+      }
+    }
+    await setPersistence(auth, browserSessionPersistence);
+  } catch (err) {
+    console.warn('Auth session setup notice:', err);
+  }
+})();
 
 // Initialize Firestore with provisioned named database
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId || '(default)');
@@ -129,28 +153,96 @@ function clampStr(val: string | undefined, max: number, fallback = ''): string {
   return (val ?? fallback).slice(0, max);
 }
 
-// Sign In Helpers
+// Sign In & Verification Helpers
 export async function signInWithGoogle(): Promise<UserProfile> {
   const result = await signInWithPopup(auth, googleProvider);
   return await syncUserProfile(result.user);
 }
 
 export async function signInWithEmail(email: string, pass: string): Promise<UserProfile> {
-  const result = await signInWithEmailAndPassword(auth, email, pass);
+  const result = await signInWithEmailAndPassword(auth, email.trim(), pass);
   return await syncUserProfile(result.user);
 }
 
-export async function signUpWithEmail(email: string, pass: string, name: string): Promise<UserProfile> {
-  const result = await createUserWithEmailAndPassword(auth, email, pass);
-  return await syncUserProfile(result.user, name);
+export async function signUpWithEmail(
+  email: string,
+  pass: string,
+  name: string,
+  phone?: string
+): Promise<{ user: UserProfile; verificationSent: boolean }> {
+  const cleanEmail = email.trim();
+  const cleanName = name.trim();
+  const cleanPhone = phone?.trim();
+  const result = await createUserWithEmailAndPassword(auth, cleanEmail, pass);
+
+  if (cleanName) {
+    try {
+      await updateProfile(result.user, { displayName: cleanName });
+    } catch {
+      // Non-fatal if displayName update fails
+    }
+  }
+
+  let verificationSent = false;
+  try {
+    await sendEmailVerification(result.user);
+    verificationSent = true;
+  } catch (err) {
+    console.warn('Could not send initial verification email:', err);
+  }
+
+  const profile = await syncUserProfile(result.user, cleanName, cleanPhone);
+  return { user: profile, verificationSent };
+}
+
+export async function resendVerificationEmail(): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('Please sign in first to resend the verification email.');
+  }
+  await sendEmailVerification(auth.currentUser);
+}
+
+export async function reloadAndCheckEmailVerified(): Promise<{
+  emailVerified: boolean;
+  uid: string | null;
+  email: string | null;
+}> {
+  if (!auth.currentUser) {
+    return { emailVerified: false, uid: null, email: null };
+  }
+  await auth.currentUser.reload();
+  if (auth.currentUser.emailVerified) {
+    await auth.currentUser.getIdToken(true);
+  }
+  return {
+    emailVerified: Boolean(auth.currentUser.emailVerified),
+    uid: auth.currentUser.uid,
+    email: auth.currentUser.email,
+  };
+}
+
+export async function sendPasswordReset(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email.trim());
+}
+
+export async function getSignInMethodsForEmailSafe(email: string): Promise<string[]> {
+  try {
+    return await fetchSignInMethodsForEmail(auth, email.trim());
+  } catch {
+    return [];
+  }
 }
 
 export async function logOutUser(): Promise<void> {
   await signOut(auth);
 }
 
-// Sync User Document in Firestore (strictly scoped to firebase-blueprint.json keys)
-export async function syncUserProfile(fbUser: FirebaseUser, overrideName?: string): Promise<UserProfile> {
+// Sync User Document in Firestore (strictly scoped to firebase-blueprint.json keys & rule caps)
+export async function syncUserProfile(
+  fbUser: FirebaseUser,
+  overrideName?: string,
+  overridePhone?: string
+): Promise<UserProfile> {
   const path = `users/${fbUser.uid}`;
   const userRef = doc(db, 'users', fbUser.uid);
 
@@ -158,6 +250,35 @@ export async function syncUserProfile(fbUser: FirebaseUser, overrideName?: strin
     const snap = await getDoc(userRef);
     if (snap.exists()) {
       const data = snap.data() as UserProfile & { uid?: string };
+      const trimmedOverrideName = overrideName?.trim();
+      const trimmedOverridePhone = overridePhone?.trim();
+      const shouldPatchName =
+        Boolean(trimmedOverrideName) &&
+        (data.name === 'ReScrap Eco Hero' || data.name === 'ReScrap Member' || !data.name);
+      const shouldPatchPhone =
+        Boolean(trimmedOverridePhone) &&
+        (!data.phone || data.phone === '+91 98450 12345');
+
+      if (shouldPatchName || shouldPatchPhone) {
+        const patch: Record<string, unknown> = {
+          updatedAt: new Date().toISOString(),
+        };
+        if (shouldPatchName && trimmedOverrideName) {
+          patch.name = clampStr(trimmedOverrideName, 120, 'ReScrap Member');
+        }
+        if (shouldPatchPhone && trimmedOverridePhone) {
+          patch.phone = clampStr(trimmedOverridePhone, 32);
+        }
+        await updateDoc(userRef, patch);
+        return {
+          ...data,
+          ...(patch.name ? { name: String(patch.name) } : {}),
+          ...(patch.phone ? { phone: String(patch.phone) } : {}),
+          id: fbUser.uid,
+          email: fbUser.email || data.email,
+        };
+      }
+
       return {
         ...data,
         id: fbUser.uid,
@@ -165,13 +286,20 @@ export async function syncUserProfile(fbUser: FirebaseUser, overrideName?: strin
       };
     }
 
-    const emailStr = clampStr(fbUser.email || 'user@rescrap.in', 160);
+    const rawEmail = (fbUser.email || 'user@rescrap.in').trim();
+    const emailStr = clampStr(rawEmail.length >= 3 ? rawEmail : 'user@rescrap.in', 160, 'user@rescrap.in');
+    const fallbackNameFromEmail = emailStr.split('@')[0] || 'ReScrap Member';
+    const rawName = (overrideName || fbUser.displayName || fallbackNameFromEmail || 'ReScrap Member').trim();
+    const safeName = clampStr(rawName.length >= 1 ? rawName : 'ReScrap Member', 120, 'ReScrap Member');
+    const safePhone = clampStr((overridePhone || fbUser.phoneNumber || '+91 98450 12345').trim(), 32);
+
+    // Demo-friendly seeded values kept strictly within firestore.rules caps (5000 pts, ₹100000, 1000 kg)
     const newProfilePayload = {
       id: fbUser.uid,
       uid: fbUser.uid,
-      name: clampStr(overrideName || fbUser.displayName || 'ReScrap Eco Hero', 120),
+      name: safeName,
       email: emailStr,
-      phone: clampStr(fbUser.phoneNumber || '+91 98450 12345', 32),
+      phone: safePhone,
       defaultUpiId: clampStr(`${emailStr.split('@')[0]}@okaxis`, 120),
       avatarUrl: clampStr(
         fbUser.photoURL || residentPortraitImg,
@@ -258,22 +386,21 @@ export function subscribeToAllBookings(
  */
 export async function checkUserStaffRole(
   uid: string,
-  email?: string | null,
+  _email?: string | null,
   emailVerified?: boolean
 ): Promise<{ isAdmin: boolean; isPartner: boolean }> {
-  const bootstrappedAdmins = ['shilpiseenu@gmail.com', 'srinikamalesh2010@gmail.com'];
-  let isAdmin = Boolean(
-    emailVerified && email && bootstrappedAdmins.includes(email.toLowerCase())
-  );
+  if (!emailVerified) {
+    return { isAdmin: false, isPartner: false };
+  }
+
+  let isAdmin = false;
   let isPartner = false;
 
-  if (!isAdmin) {
-    try {
-      const adminSnap = await getDoc(doc(db, 'admins', sanitizeDocId(uid)));
-      if (adminSnap.exists()) isAdmin = true;
-    } catch {
-      // ignore permission/offline errors
-    }
+  try {
+    const adminSnap = await getDoc(doc(db, 'admins', sanitizeDocId(uid)));
+    if (adminSnap.exists()) isAdmin = true;
+  } catch {
+    // ignore permission/offline errors
   }
 
   try {
@@ -467,8 +594,10 @@ export async function saveBookingToFirestore(booking: Booking, userId: string): 
     estimatedWeightTotal: Number(booking.estimatedWeightTotal || 0),
     estimatedPayoutTotal: Number(booking.estimatedPayoutTotal || 0),
     otp: clampStr(booking.otp, 16),
-    status: booking.status,
-    collectorId: clampStr(booking.collectorId, 128),
+    status: booking.status || 'confirmed',
+    ...(booking.collectorId && booking.collectorId.trim().length > 0
+      ? { collectorId: clampStr(booking.collectorId, 128) }
+      : {}),
     collectorVerified: Boolean(booking.collectorVerified),
     collectorVerificationCode: clampStr(booking.collectorVerificationCode, 64),
     collectorInspectionNotes: clampStr(booking.collectorInspectionNotes, 300),
@@ -623,16 +752,27 @@ export async function updateUserPointsInFirestore(
   addedEarnings: number,
   addedKg: number
 ): Promise<void> {
-  const path = `users/${userId}`;
-  const userRef = doc(db, 'users', userId);
+  const safeId = sanitizeDocId(userId);
+  const path = `users/${safeId}`;
+  const userRef = doc(db, 'users', safeId);
+  const safePointsDelta = Math.max(0, Math.min(5000, Math.round(Number(addedPoints) || 0)));
+  const safeEarningsDelta = Math.max(0, Math.min(100000, Math.round(Number(addedEarnings) || 0)));
+  const safeKgDelta = Math.max(0, Math.min(1000, Number(addedKg) || 0));
+
   try {
     const snap = await getDoc(userRef);
     if (snap.exists()) {
       const data = snap.data();
       await updateDoc(userRef, {
-        ecoPoints: Math.max(0, (data.ecoPoints || 0) + addedPoints),
-        totalEarnings: Math.max(0, (data.totalEarnings || 0) + addedEarnings),
-        totalWeightSoldKg: Math.max(0, Number(((data.totalWeightSoldKg || 0) + addedKg).toFixed(1))),
+        ecoPoints: Math.min(10000000, Math.max(0, Number(data.ecoPoints || 0) + safePointsDelta)),
+        totalEarnings: Math.min(
+          10000000,
+          Math.max(0, Number(data.totalEarnings || 0) + safeEarningsDelta)
+        ),
+        totalWeightSoldKg: Math.min(
+          1000000,
+          Math.max(0, Number(((Number(data.totalWeightSoldKg || 0)) + safeKgDelta).toFixed(1)))
+        ),
         updatedAt: new Date().toISOString(),
       });
     }
@@ -753,10 +893,29 @@ export async function pledgeToSocietyDriveInFirestore(
 ): Promise<void> {
   const safeId = sanitizeDocId(driveId);
   const path = `society_drives/${safeId}`;
+  const driveRef = doc(db, 'society_drives', safeId);
   try {
-    await updateDoc(doc(db, 'society_drives', safeId), {
-      currentKg: Number(newCurrentKg),
-      participantsCount: Number(newParticipantsCount),
+    const snap = await getDoc(driveRef);
+    if (!snap.exists()) {
+      // Unseeded local demo drive — skip cloud update
+      return;
+    }
+    const existing = snap.data();
+    if (existing.status === 'completed') {
+      return;
+    }
+    const prevKg = Number(existing.currentKg || 0);
+    const prevParticipants = Number(existing.participantsCount || 0);
+    const requestedDeltaKg = Number(newCurrentKg) - prevKg;
+    const safeDeltaKg = Math.max(1, Math.min(100, requestedDeltaKg > 0 ? requestedDeltaKg : 10));
+    const safeNextParticipants = Math.min(
+      prevParticipants + 1,
+      Math.max(prevParticipants, Number(newParticipantsCount) || prevParticipants + 1)
+    );
+
+    await updateDoc(driveRef, {
+      currentKg: Number((prevKg + safeDeltaKg).toFixed(1)),
+      participantsCount: safeNextParticipants,
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {

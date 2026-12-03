@@ -23,6 +23,7 @@ interface MoreToolsPageProps {
   cityName: string;
   priceAlertsCount: number;
   activeBooking: Booking | null;
+  isUnverifiedEmail?: boolean;
   onNavigate: (view: AppView) => void;
   onOpenEwasteDiagnostic: () => void;
   onOpenVoiceAssistant: () => void;
@@ -37,6 +38,7 @@ export const MoreToolsPage: React.FC<MoreToolsPageProps> = ({
   cityName,
   priceAlertsCount,
   activeBooking,
+  isUnverifiedEmail = false,
   onNavigate,
   onOpenEwasteDiagnostic,
   onOpenVoiceAssistant,
@@ -104,13 +106,18 @@ export const MoreToolsPage: React.FC<MoreToolsPageProps> = ({
       icon: Languages,
       onClick: onOpenVernacularGuide,
     },
-    {
-      id: 'admin_economics',
-      title: 'Admin Unit Economics',
-      description: 'Operations view: buy-sell margins, partner pay per stop or kg, and society fees.',
-      icon: TrendingUp,
-      onClick: () => onNavigate('admin'),
-    },
+    ...(!isUnverifiedEmail
+      ? [
+          {
+            id: 'admin_economics',
+            title: 'Admin Unit Economics',
+            description:
+              'Operations view: buy-sell margins, partner pay per stop or kg, and society fees.',
+            icon: TrendingUp,
+            onClick: () => onNavigate('admin'),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -150,29 +157,31 @@ export const MoreToolsPage: React.FC<MoreToolsPageProps> = ({
       </div>
 
       {/* Quick Access Row: Live Pickup + Green Passbook */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <button
-          type="button"
-          onClick={() => onNavigate('collector')}
-          className={`${SURFACE.interactiveCard} p-5 flex items-center justify-between gap-4 text-left min-h-[84px] cursor-pointer`}
-        >
-          <div className="flex items-center gap-4 min-w-0">
-            <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-[#D97706] dark:text-[#FBBF24] flex items-center justify-center shrink-0">
-              <Truck className="w-6 h-6" />
+      <div className={`grid grid-cols-1 ${!isUnverifiedEmail ? 'md:grid-cols-2' : ''} gap-4`}>
+        {!isUnverifiedEmail && (
+          <button
+            type="button"
+            onClick={() => onNavigate('collector')}
+            className={`${SURFACE.interactiveCard} p-5 flex items-center justify-between gap-4 text-left min-h-[84px] cursor-pointer`}
+          >
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-[#D97706] dark:text-[#FBBF24] flex items-center justify-center shrink-0">
+                <Truck className="w-6 h-6" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-display font-bold text-base sm:text-lg text-[#1E293B] dark:text-[#F1F5F3]">
+                  {activeBooking ? 'Track live pickup & weighing' : 'Pickup tracking & scale view'}
+                </p>
+                <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E] truncate">
+                  {activeBooking
+                    ? `Pickup #${activeBooking.id} · ${activeBooking.slot}`
+                    : 'See live collector arrival and digital scale readings.'}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0 space-y-0.5">
-              <p className="font-display font-bold text-base sm:text-lg text-[#1E293B] dark:text-[#F1F5F3]">
-                {activeBooking ? 'Track live pickup & weighing' : 'Pickup tracking & scale view'}
-              </p>
-              <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E] truncate">
-                {activeBooking
-                  ? `Pickup #${activeBooking.id} · ${activeBooking.slot}`
-                  : 'See live collector arrival and digital scale readings.'}
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="w-5 h-5 text-[#1B4332] dark:text-[#40916C] shrink-0" />
-        </button>
+            <ArrowRight className="w-5 h-5 text-[#1B4332] dark:text-[#40916C] shrink-0" />
+          </button>
+        )}
 
         <button
           type="button"
