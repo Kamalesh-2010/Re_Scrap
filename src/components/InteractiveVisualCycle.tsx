@@ -16,9 +16,8 @@ import {
 } from 'lucide-react';
 import { soundFx } from '../services/soundFx';
 
-// Generated high-fidelity visual assets
-import recyclingHubImg from '../assets/images/smart_recycling_hub_1793800916492.webp';
-import smartScaleImg from '../assets/images/quantum_smart_scale_1793800931433.webp';
+import recyclingHubImg from '../assets/images/scrap_collection_van_1796301409617.jpg';
+import smartScaleImg from '../assets/images/scrap_digital_weighing_1796301407217.jpg';
 
 interface StepDetail {
   id: string;
@@ -248,6 +247,7 @@ export const InteractiveVisualCycle: React.FC<InteractiveVisualCycleProps> = ({
                   src={activeStep.image}
                   alt={activeStep.title}
                   loading="lazy"
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/20 to-transparent" />

@@ -13,10 +13,10 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { ScrapItem } from '../types';
-import paperBalesImg from '../assets/images/circular_paper_bales_1795609179018.webp';
-import smartScaleImg from '../assets/images/quantum_smart_scale_1793800931433.webp';
-import recyclingHubImg from '../assets/images/smart_recycling_hub_1793800916492.webp';
-import evPickupImg from '../assets/images/ev_doorstep_pickup_1795609178764.webp';
+import paperBalesImg from '../assets/images/scrap_paper_bundles_1796301406963.jpg';
+import smartScaleImg from '../assets/images/scrap_digital_weighing_1796301407217.jpg';
+import recyclingHubImg from '../assets/images/scrap_plastic_bottles_1796301406098.jpg';
+import evPickupImg from '../assets/images/scrap_collection_van_1796301409617.jpg';
 
 interface BatchCameraCaptureModalProps {
   isOpen: boolean;

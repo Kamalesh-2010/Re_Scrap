@@ -10,8 +10,8 @@ import {
 } from 'lucide-react';
 import { DisputeShieldSignature } from '../types';
 import { soundFx } from '../services/soundFx';
-import paperBalesImg from '../assets/images/circular_paper_bales_1795609179018.webp';
-import evPickupImg from '../assets/images/ev_doorstep_pickup_1795609178764.webp';
+import paperBalesImg from '../assets/images/scrap_digital_weighing_1796301407217.jpg';
+import evPickupImg from '../assets/images/scrap_collection_van_1796301409617.jpg';
 
 interface DisputeShieldSignPanelProps {
   customerName: string;
@@ -189,8 +189,9 @@ export const DisputeShieldSignPanel: React.FC<DisputeShieldSignPanelProps> = ({
             <div className="rounded-xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] overflow-hidden">
               <img
                 src={scaleBatchPhotoUrl || paperBalesImg}
-                alt="On scale"
+                alt="Scrap bundle placed on digital weighing scale"
                 loading="lazy"
+                referrerPolicy="no-referrer"
                 className="h-20 w-full object-cover"
               />
               <div className="p-2 text-[11px] flex items-center justify-between">
@@ -204,8 +205,9 @@ export const DisputeShieldSignPanel: React.FC<DisputeShieldSignPanelProps> = ({
             <div className="rounded-xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] overflow-hidden">
               <img
                 src={packedPhotoUrl}
-                alt="Packed for EV pickup"
+                alt="Sorted scrap packed for electric collection van"
                 loading="lazy"
+                referrerPolicy="no-referrer"
                 className="h-20 w-full object-cover"
               />
               <div className="p-2 text-[11px] flex items-center justify-between">

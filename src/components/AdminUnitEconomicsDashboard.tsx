@@ -160,7 +160,7 @@ function buildDemoBookingsPreview(societies: SocietySchedule[]): Booking[] {
         (sum, item) => sum + item.estimatedWeightKg * item.ratePerKg,
         0
       );
-      const feeInfo = computePickupFeeBreakdown(grossHousehold, true, false);
+      const feeInfo = computePickupFeeBreakdown(grossHousehold, true);
       const marginCalc = calculatePickupMargin(
         selectedItems,
         ECONOMICS_CONFIG.defaultPartnerPayModel,

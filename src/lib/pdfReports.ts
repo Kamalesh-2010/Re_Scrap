@@ -1,6 +1,5 @@
 import { jsPDF } from 'jspdf';
 import type { Booking, ImpactStats, UserProfile } from '../types';
-import { SUBSCRIPTION_PLANS } from '../config/economicsConfig';
 
 export interface MonthlyImpactSummary {
   monthLabel: string;
@@ -14,7 +13,7 @@ export interface MonthlyImpactSummary {
 }
 
 /**
- * Computes real monthly recycling metrics for a subscriber from their Firestore bookings.
+ * Computes real monthly recycling metrics for a household from their Firestore bookings.
  * Counts non-cancelled bookings created in the current calendar month (prioritizing completed
  * pickups when available so the report stays honest and never invents fake numbers).
  */
@@ -66,7 +65,7 @@ export function computeMonthlyImpactSummary(
 }
 
 /**
- * Generates and downloads a real PDF file for a Priority/Gold subscriber's Monthly Impact Report
+ * Generates and downloads a real PDF file for a household's Monthly Impact Report
  * containing kg recycled, CO2 saved, money earned, and itemized pickup records.
  */
 export function downloadMonthlyImpactReportPdf(params: {
@@ -77,8 +76,6 @@ export function downloadMonthlyImpactReportPdf(params: {
 }): MonthlyImpactSummary {
   const { user, userBookings, fallbackStats, cityName = 'Bengaluru' } = params;
   const summary = computeMonthlyImpactSummary(userBookings);
-  const planObj = SUBSCRIPTION_PLANS.find((p) => p.id === user.subscriptionPlan);
-  const planLabel = planObj ? `${planObj.name} (Rs. ${planObj.monthlyFeeInr}/mo)` : 'Priority Member';
 
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -92,7 +89,7 @@ export function downloadMonthlyImpactReportPdf(params: {
   doc.setTextColor(251, 191, 36); // #FBBF24
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
-  doc.text('RESCRAP PRIORITY MEMBERSHIP · MONTHLY IMPACT REPORT', margin, 36);
+  doc.text('RESCRAP HOUSEHOLD RECYCLING · MONTHLY IMPACT REPORT', margin, 36);
 
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(22);
@@ -109,7 +106,7 @@ export function downloadMonthlyImpactReportPdf(params: {
 
   y = 132;
 
-  // Member Details Box
+  // Household Details Box
   doc.setFillColor(247, 250, 248);
   doc.setDrawColor(226, 232, 229);
   doc.roundedRect(margin, y, pageWidth - margin * 2, 66, 8, 8, 'FD');
@@ -117,16 +114,16 @@ export function downloadMonthlyImpactReportPdf(params: {
   doc.setTextColor(82, 99, 92);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
-  doc.text('SUBSCRIBER', margin + 16, y + 20);
-  doc.text('ACTIVE PLAN', margin + 210, y + 20);
-  doc.text('RENEWAL DATE', margin + 390, y + 20);
+  doc.text('HOUSEHOLD', margin + 16, y + 20);
+  doc.text('ACCOUNT TYPE', margin + 210, y + 20);
+  doc.text('CITY', margin + 390, y + 20);
 
   doc.setTextColor(30, 41, 59);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.text((user.name || 'Resident').slice(0, 28), margin + 16, y + 38);
-  doc.text(planLabel.slice(0, 28), margin + 210, y + 38);
-  doc.text(user.subscriptionRenewsAt || 'Active Monthly', margin + 390, y + 38);
+  doc.text('Free Household Account', margin + 210, y + 38);
+  doc.text(cityName.slice(0, 24), margin + 390, y + 38);
 
   doc.setTextColor(82, 99, 92);
   doc.setFont('helvetica', 'normal');

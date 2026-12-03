@@ -143,7 +143,12 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, theme = 'light', onT
         </div>
 
         <div className="pt-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
-          <p>© 2026 ReScrap · Team EcoSparks. All rights reserved.</p>
+          <div className="flex items-center gap-2.5">
+            <p>© 2026 ReScrap · Team EcoSparks. All rights reserved.</p>
+            <span className="px-2 py-0.5 rounded-md bg-[#EEF4F0] dark:bg-[#20302A] border border-[#E2E8E5] dark:border-[#263630] text-[10px] font-semibold uppercase tracking-wider text-[#1B4332] dark:text-[#40916C]">
+              MVP
+            </span>
+          </div>
           <div className="flex items-center gap-4">
             <span>Fair Rate Promise</span>
             <span aria-hidden="true">·</span>

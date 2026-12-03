@@ -48,8 +48,8 @@ const SocietyAnalyticsDashboard = lazy(() =>
 const AdminUnitEconomicsDashboard = lazy(() =>
   import('./components/AdminUnitEconomicsDashboard').then((m) => ({ default: m.AdminUnitEconomicsDashboard }))
 );
-import circularBalesImg from './assets/images/circular_paper_bales_1795609179018.webp';
-import heroRecycleImg from './assets/images/hero_minimalist_recycling_1795609177860.webp';
+import circularBalesImg from './assets/images/scrap_paper_bundles_1796301406963.jpg';
+import heroRecycleImg from './assets/images/scrap_digital_weighing_1796301407217.jpg';
 import {
   auth,
   onAuthStateChanged,
@@ -1443,6 +1443,23 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               currentUser={user}
+              onOpenAuth={() => {
+                setAuthModalMode('signin');
+                setIsAuthModalOpen(true);
+              }}
+              onOpenProfile={() => setIsProfileModalOpen(true)}
+              onOpenMyPickups={() => {
+                setActiveView(activeBooking ? 'collector' : 'impact');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onLogout={() => {
+                if (auth.currentUser) {
+                  void logOutUser().catch((e) => console.warn('Sign out notice:', e));
+                }
+                setUser(null);
+                setActiveBooking(null);
+                setIsUnverifiedEmail(false);
+              }}
             />
 
             {isUnverifiedEmail && (
@@ -1585,7 +1602,6 @@ export default function App() {
                   societies={societies}
                   societiesSource={societiesSource}
                   currentUser={user}
-                  onNavigateToAccount={() => setActiveView('account')}
                   onRequireAuth={() => setIsAuthModalOpen(true)}
                   householdRateOverrides={liveMandiRates?.householdRates}
                   wholesaleRateOverrides={liveMandiRates?.wholesaleRates}
@@ -1668,18 +1684,6 @@ export default function App() {
                   onOpenVerifyEmail={() => {
                     setAuthModalMode('verify');
                     setIsAuthModalOpen(true);
-                  }}
-                  onSubscriptionUpdated={(plan, active, renewsAt) => {
-                    setUser((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            subscriptionPlan: plan,
-                            subscriptionActive: active,
-                            subscriptionRenewsAt: renewsAt,
-                          }
-                        : prev
-                    );
                   }}
                   onToggleTheme={handleToggleTheme}
                   onOpenAuth={() => {
@@ -2005,11 +2009,6 @@ export default function App() {
           onClose={() => setIsRescheduleModalOpen(false)}
           booking={activeBooking}
           mode={rescheduleModalMode}
-          hasActiveSubscription={Boolean(
-            user?.subscriptionActive &&
-              user?.subscriptionPlan &&
-              user.subscriptionPlan !== 'none'
-          )}
           onReschedule={handleRescheduleBooking}
           onCancel={handleCancelBooking}
         />

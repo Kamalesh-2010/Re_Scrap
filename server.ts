@@ -2255,21 +2255,65 @@ Include every single itemId in the input list with realistic INR/kg wholesale ma
     return /ais-(dev|pre)-/i.test(url) || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url);
   }
 
+  function getLatestSourceMtimeMs(pathsToCheck: string[]): number {
+    let latest = 0;
+    const walk = (targetPath: string) => {
+      if (!fs.existsSync(targetPath)) return;
+      const stat = fs.statSync(targetPath);
+      if (stat.isFile()) {
+        if (stat.mtimeMs > latest) latest = stat.mtimeMs;
+        return;
+      }
+      if (stat.isDirectory()) {
+        for (const d of fs.readdirSync(targetPath, { withFileTypes: true })) {
+          if (d.name === "node_modules" || d.name === "dist" || d.name === "dev-dist" || d.name === ".git") {
+            continue;
+          }
+          walk(path.join(targetPath, d.name));
+        }
+      }
+    };
+    for (const p of pathsToCheck) {
+      walk(p);
+    }
+    return latest;
+  }
+
   let pendingStandaloneBuild: Promise<boolean> | null = null;
   async function ensureStandaloneDistBuilt(): Promise<boolean> {
-    const distIndex = path.join(process.cwd(), "dist", "index.html");
+    const rootDir = process.cwd();
+    const distIndex = path.join(rootDir, "dist", "index.html");
+    const isProduction = process.env.NODE_ENV === "production";
+
     if (fs.existsSync(distIndex)) {
-      return true;
+      if (isProduction) {
+        return true;
+      }
+      try {
+        const distMtimeMs = fs.statSync(distIndex).mtimeMs;
+        const latestSourceMtimeMs = getLatestSourceMtimeMs([
+          path.join(rootDir, "src"),
+          path.join(rootDir, "public"),
+          path.join(rootDir, "index.html"),
+          path.join(rootDir, "vite.config.ts"),
+        ]);
+        if (latestSourceMtimeMs <= distMtimeMs) {
+          return true;
+        }
+      } catch {
+        return true;
+      }
     }
+
     if (!pendingStandaloneBuild) {
       pendingStandaloneBuild = (async () => {
         try {
-          console.log("[StandaloneBundle] dist/index.html missing — building standalone frontend bundle...");
+          console.log("[StandaloneBundle] Rebuilding dist bundle so downloadable apps match latest updates...");
           await buildViteBundle({ logLevel: "warn", clearScreen: false });
           return fs.existsSync(distIndex);
         } catch (err) {
           console.error("[StandaloneBundle] Failed to build dist bundle:", err);
-          return false;
+          return fs.existsSync(distIndex);
         } finally {
           pendingStandaloneBuild = null;
         }
@@ -3386,8 +3430,25 @@ export class ErrorOverlay extends BaseHTMLElement {}
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          const baseName = path.basename(filePath);
+          if (
+            baseName === "index.html" ||
+            baseName === "sw.js" ||
+            baseName === "registerSW.js" ||
+            baseName === "manifest.webmanifest"
+          ) {
+            res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          }
+        },
+      })
+    );
     app.get("*", (_req, res) => {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       res.sendFile(path.join(distPath, "index.html"));
     });
   }

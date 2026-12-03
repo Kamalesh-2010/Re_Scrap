@@ -5,10 +5,9 @@ import { RedemptionOption, RestoreProduct } from '../types';
 import { soundFx } from '../services/soundFx';
 import { FoldSpecTabs, SpotlightSpecCard, AnimatedCounter } from './FlagshipMotion';
 
-import seedNotebooksImg from '../assets/images/restore_seed_notebooks_1795437433347.webp';
-import solarLampImg from '../assets/images/restore_solar_lamp_1795437433283.webp';
-import zerowasteKitImg from '../assets/images/restore_zerowaste_kit_1795437433634.webp';
-import petSleeveImg from '../assets/images/restore_pet_sleeve_1795437434026.webp';
+import paperBundlesImg from '../assets/images/scrap_paper_bundles_1796301406963.jpg';
+import plasticBottlesImg from '../assets/images/scrap_plastic_bottles_1796301406098.jpg';
+import metalsCopperImg from '../assets/images/scrap_metals_copper_1796301409076.jpg';
 
 const RESTORE_PRODUCTS: RestoreProduct[] = [
   {
@@ -18,7 +17,7 @@ const RESTORE_PRODUCTS: RestoreProduct[] = [
     category: 'Stationery',
     pointsCost: 420,
     retailValueInr: 499,
-    imageUrl: seedNotebooksImg,
+    imageUrl: paperBundlesImg,
     recycledOrigin: 'Made from 1.8 kg recycled newspaper pulp',
     stockCount: 24,
   },
@@ -29,7 +28,7 @@ const RESTORE_PRODUCTS: RestoreProduct[] = [
     category: 'Solar Lighting',
     pointsCost: 890,
     retailValueInr: 1299,
-    imageUrl: solarLampImg,
+    imageUrl: metalsCopperImg,
     recycledOrigin: 'Made from 32 smelted aluminium cans',
     stockCount: 11,
   },
@@ -40,7 +39,7 @@ const RESTORE_PRODUCTS: RestoreProduct[] = [
     category: 'Tech Carry',
     pointsCost: 650,
     retailValueInr: 899,
-    imageUrl: petSleeveImg,
+    imageUrl: plasticBottlesImg,
     recycledOrigin: 'Made from 18 PET water bottles',
     stockCount: 16,
   },
@@ -51,7 +50,7 @@ const RESTORE_PRODUCTS: RestoreProduct[] = [
     category: 'Zero-Waste Home',
     pointsCost: 540,
     retailValueInr: 749,
-    imageUrl: zerowasteKitImg,
+    imageUrl: metalsCopperImg,
     recycledOrigin: 'Spun from Grade-A recovered copper wire',
     stockCount: 19,
   },
@@ -154,14 +153,21 @@ export const CircularRestorePanel: React.FC<CircularRestorePanelProps> = ({
           return (
             <SpotlightSpecCard key={prod.id} className="flex flex-col justify-between">
               <div>
-                <div className="relative aspect-square bg-[#EEF4F0] dark:bg-[#0F1714] overflow-hidden">
+                <div className="relative aspect-4/3 bg-[#EEF4F0] dark:bg-[#0F1714] overflow-hidden">
                   <img
                     src={prod.imageUrl}
-                    alt={prod.title}
+                    alt={`${prod.title} — ${prod.recycledOrigin}`}
                     loading="lazy"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
                   />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-transparent"
+                  />
+                  <span className="absolute bottom-2.5 left-3 right-3 text-[11px] font-medium text-white/95 truncate">
+                    {prod.recycledOrigin}
+                  </span>
                 </div>
                 <div className="p-4 space-y-1.5">
                   <div className="text-[11px] font-medium text-[#1B4332] dark:text-[#40916C]">

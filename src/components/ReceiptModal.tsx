@@ -3,9 +3,9 @@ import { X, Printer, ShieldCheck, Camera } from 'lucide-react';
 import { WeighedBatch, CollectorProfile, DisputeShieldSignature } from '../types';
 import { PRIMARY_COLLECTOR } from '../data/mockData';
 import { BatchPhotoLightboxModal } from './BatchPhotoLightboxModal';
-import paperBalesImg from '../assets/images/circular_paper_bales_1795609179018.webp';
-import smartScaleImg from '../assets/images/quantum_smart_scale_1793800931433.webp';
-import recyclingHubImg from '../assets/images/smart_recycling_hub_1793800916492.webp';
+import paperBalesImg from '../assets/images/scrap_paper_bundles_1796301406963.jpg';
+import smartScaleImg from '../assets/images/scrap_digital_weighing_1796301407217.jpg';
+import recyclingHubImg from '../assets/images/scrap_plastic_bottles_1796301406098.jpg';
 
 interface ReceiptModalProps {
   isOpen: boolean;
@@ -197,6 +197,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                               src={b.photoUrl}
                               alt={b.itemName}
                               loading="lazy"
+                              referrerPolicy="no-referrer"
                               className="h-8 w-8 rounded-lg object-cover border border-[#E2E8E5] dark:border-[#263630]"
                             />
                           </button>
@@ -253,7 +254,13 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                       onClick={() => setSelectedPhotoBatch(b)}
                       className="rounded-lg overflow-hidden border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#182420] text-left cursor-pointer"
                     >
-                      <img src={b.photoUrl} alt={b.itemName} loading="lazy" className="h-14 w-full object-cover" />
+                      <img
+                        src={b.photoUrl}
+                        alt={b.itemName}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="h-14 w-full object-cover"
+                      />
                       <div className="p-1.5 text-[10px]">
                         <p className="font-semibold truncate">{b.itemName}</p>
                         <div className="flex justify-between text-[#52635C] dark:text-[#94A39E] font-data text-[9px]">

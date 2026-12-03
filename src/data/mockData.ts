@@ -10,7 +10,8 @@ import {
   RewardsWalletState,
   CityProfile,
 } from '../types';
-import residentPortraitImg from '../assets/images/resident_portrait_editorial_1795609177754.webp';
+// TODO: Replace /images/avatar-neutral-placeholder.svg with a real verified collector/profile photo
+const DEFAULT_NEUTRAL_AVATAR = '/images/avatar-neutral-placeholder.svg';
 
 export const INITIAL_USER: UserProfile = {
   id: 'usr-blr-4029',
@@ -18,7 +19,7 @@ export const INITIAL_USER: UserProfile = {
   email: 'kamalesheafc@gmail.com',
   phone: '9876543210',
   defaultUpiId: 'kamalesh@okhdfcbank',
-  avatarUrl: residentPortraitImg,
+  avatarUrl: DEFAULT_NEUTRAL_AVATAR,
   savedAddresses: [
     {
       id: 'addr-home',
@@ -71,7 +72,7 @@ export const CITY_PROFILES: Record<string, CityProfile> = {
     defaultCollector: {
       id: 'COL-BLR-8492',
       name: 'Rajesh Kumar Gowda',
-      photoUrl: residentPortraitImg,
+      photoUrl: DEFAULT_NEUTRAL_AVATAR,
       phone: '+91 98452 31094',
       rating: 4.94,
       averageRating: 4.94,
@@ -117,7 +118,7 @@ export const CITY_PROFILES: Record<string, CityProfile> = {
     defaultCollector: {
       id: 'COL-MUM-4120',
       name: 'Sachin M. Shinde',
-      photoUrl: residentPortraitImg,
+      photoUrl: DEFAULT_NEUTRAL_AVATAR,
       phone: '+91 98201 44829',
       rating: 4.96,
       averageRating: 4.96,
@@ -163,7 +164,7 @@ export const CITY_PROFILES: Record<string, CityProfile> = {
     defaultCollector: {
       id: 'COL-DEL-9104',
       name: 'Vikramjeet Singh',
-      photoUrl: residentPortraitImg,
+      photoUrl: DEFAULT_NEUTRAL_AVATAR,
       phone: '+91 98110 59201',
       rating: 4.92,
       averageRating: 4.92,
@@ -209,7 +210,7 @@ export const CITY_PROFILES: Record<string, CityProfile> = {
     defaultCollector: {
       id: 'COL-HYD-5512',
       name: 'K. Suresh Reddy',
-      photoUrl: residentPortraitImg,
+      photoUrl: DEFAULT_NEUTRAL_AVATAR,
       phone: '+91 99890 23145',
       rating: 4.95,
       averageRating: 4.95,
@@ -255,7 +256,7 @@ export const CITY_PROFILES: Record<string, CityProfile> = {
     defaultCollector: {
       id: 'COL-CHN-3190',
       name: 'S. Murugan',
-      photoUrl: residentPortraitImg,
+      photoUrl: DEFAULT_NEUTRAL_AVATAR,
       phone: '+91 98401 88320',
       rating: 4.93,
       averageRating: 4.93,
@@ -301,7 +302,7 @@ export const CITY_PROFILES: Record<string, CityProfile> = {
     defaultCollector: {
       id: 'COL-PUN-7281',
       name: 'Amit B. Kulkarni',
-      photoUrl: residentPortraitImg,
+      photoUrl: DEFAULT_NEUTRAL_AVATAR,
       phone: '+91 98220 91834',
       rating: 4.97,
       averageRating: 4.97,
@@ -347,7 +348,7 @@ export const CITY_PROFILES: Record<string, CityProfile> = {
     defaultCollector: {
       id: 'COL-KOL-6184',
       name: 'Subir Mukherjee',
-      photoUrl: residentPortraitImg,
+      photoUrl: DEFAULT_NEUTRAL_AVATAR,
       phone: '+91 98300 41729',
       rating: 4.91,
       averageRating: 4.91,
@@ -393,7 +394,7 @@ export const CITY_PROFILES: Record<string, CityProfile> = {
     defaultCollector: {
       id: 'COL-AHM-1849',
       name: 'Parth K. Patel',
-      photoUrl: residentPortraitImg,
+      photoUrl: DEFAULT_NEUTRAL_AVATAR,
       phone: '+91 98250 18293',
       rating: 4.95,
       averageRating: 4.95,
@@ -725,7 +726,7 @@ export const SCRAP_ITEMS: ScrapItem[] = [
 export const PRIMARY_COLLECTOR: CollectorProfile = {
   id: 'COL-BLR-8492',
   name: 'Rajesh Kumar Gowda',
-  photoUrl: residentPortraitImg,
+  photoUrl: DEFAULT_NEUTRAL_AVATAR,
   phone: '+91 98452 31094',
   rating: 4.94,
   averageRating: 4.94,

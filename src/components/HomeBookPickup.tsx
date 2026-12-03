@@ -29,7 +29,6 @@ import {
   AlertCircle,
   BellRing,
   Sparkles,
-  Crown,
   Zap,
   Laptop,
   Flame,
@@ -37,7 +36,6 @@ import {
   BookOpen,
   Shirt,
   UploadCloud,
-  Lock,
   ChevronDown,
 } from 'lucide-react';
 import { Booking, ScrapCategory, BookingFrequency, UserAddress, UserProfile } from '../types';
@@ -45,15 +43,12 @@ import { SCRAP_ITEMS } from '../data/mockData';
 import {
   ECONOMICS_CONFIG,
   SOCIETY_SCHEDULES,
-  PRIORITY_MORNING_SLOTS,
-  isPrioritySlot,
   filterSocietiesForCity,
   getNextCollectionDateInfo,
   computePickupFeeBreakdown,
   calculatePartnerPay,
   calculatePickupMargin,
   HIGH_VALUE_UPSELL_ITEMS,
-  SUBSCRIPTION_PLANS,
   type SocietySchedule,
 } from '../config/economicsConfig';
 import { auth } from '../lib/firebase';
@@ -89,7 +84,6 @@ interface HomeBookPickupProps {
   onOpenEwasteDiagnostic?: () => void;
   onOpenDropBoxLocator?: () => void;
   currentUser?: UserProfile | null;
-  onNavigateToAccount?: () => void;
   onRequireAuth?: () => void;
   householdRateOverrides?: Record<string, number>;
   wholesaleRateOverrides?: Record<string, number>;
@@ -150,7 +144,7 @@ const PICKUP_CHAPTERS = [
 const PICKUP_FAQS = [
   {
     q: 'Is there any doorstep pickup fee?',
-    a: `Minimum doorstep pickup order is ₹${ECONOMICS_CONFIG.hardMinBookingValueInr}. Doorstep pickup is free from ₹${ECONOMICS_CONFIG.minPickupValueInr} (₹${ECONOMICS_CONFIG.subscriberMinFreePickupValueInr} for Priority members). Orders between ₹${ECONOMICS_CONFIG.hardMinBookingValueInr} and the free threshold carry a ₹${ECONOMICS_CONFIG.smallPickupFeeInr} fee (₹${ECONOMICS_CONFIG.subscriberSmallPickupFeeInr} for Priority members).`,
+    a: `Minimum doorstep pickup order is ₹${ECONOMICS_CONFIG.hardMinBookingValueInr}. Doorstep pickup is free from ₹${ECONOMICS_CONFIG.minPickupValueInr}. Orders between ₹${ECONOMICS_CONFIG.hardMinBookingValueInr} and ₹${ECONOMICS_CONFIG.minPickupValueInr - 1} carry a ₹${ECONOMICS_CONFIG.smallPickupFeeInr} convenience fee.`,
   },
   {
     q: 'How accurate is the digital weighing scale?',
@@ -185,7 +179,6 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
   onOpenEwasteDiagnostic,
   onOpenDropBoxLocator,
   currentUser = null,
-  onNavigateToAccount,
   onRequireAuth,
   householdRateOverrides,
   wholesaleRateOverrides,
@@ -234,15 +227,6 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
     }
     return null;
   });
-  // Priority Pass is strictly tied to the user's saved subscription plan (no free local toggle)
-  const isPriorityMember = Boolean(
-    currentUser?.subscriptionActive &&
-      currentUser?.subscriptionPlan &&
-      currentUser.subscriptionPlan !== 'none'
-  );
-  const activeSubscriptionPlan = SUBSCRIPTION_PLANS.find(
-    (p) => p.id === currentUser?.subscriptionPlan
-  );
 
   const [addedUpsellIds, setAddedUpsellIds] = useState<string[]>([]);
   const [isAiAnalyzingPhoto, setIsAiAnalyzingPhoto] = useState(false);
@@ -308,27 +292,17 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
     };
   }, []);
 
-  // Enforce priority slot eligibility: if subscription becomes inactive, revert to a standard slot
-  useEffect(() => {
-    if (!isPriorityMember && isPrioritySlot(selectedSlot)) {
-      setSelectedSlot(selectedSociety.slots[0] || '09:00 AM - 11:00 AM');
-    }
-  }, [isPriorityMember, selectedSlot, selectedSociety.slots]);
-
   // Sync default society whenever city or live Firestore societies change
   useEffect(() => {
     if (citySocieties.length > 0 && !citySocieties.some((s) => s.id === selectedSocietyId)) {
       const primary = citySocieties[0];
       setSelectedSocietyId(primary.id);
       setPincode(primary.pincode);
-      const allowedSlots = isPriorityMember
-        ? [...PRIORITY_MORNING_SLOTS, ...primary.slots]
-        : primary.slots;
-      if (allowedSlots.length > 0 && !allowedSlots.includes(selectedSlot)) {
+      if (primary.slots.length > 0 && !primary.slots.includes(selectedSlot)) {
         setSelectedSlot(primary.slots[0] || '09:00 AM - 11:00 AM');
       }
     }
-  }, [citySocieties, selectedSocietyId, selectedSlot, isPriorityMember]);
+  }, [citySocieties, selectedSocietyId, selectedSlot]);
 
   useEffect(() => {
     if (prefilledItems && Object.keys(prefilledItems).length > 0) {
@@ -397,11 +371,10 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
     0
   );
 
-  // Single-source-of-truth fee calculation from economicsConfig (hard floor, free threshold, subscriber tier)
+  // Single-source-of-truth fee calculation from economicsConfig
   const feeBreakdown = computePickupFeeBreakdown(
     totalPayout,
-    acceptSmallPickupFee,
-    isPriorityMember
+    acceptSmallPickupFee
   );
 
   // Buy-Sell Spread and Margin Calculation
@@ -674,13 +647,6 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
     if (totalWeight <= 0) {
       setFormError('Please add at least 1 kg of scrap to schedule a pickup.');
       setStep('1');
-      return;
-    }
-    if (!isPriorityMember && isPrioritySlot(selectedSlot)) {
-      setFormError(
-        'Early-morning priority slots (07:00 AM - 09:00 AM) are reserved for active Priority subscribers. Please select a standard building slot or activate a plan in Account.'
-      );
-      setStep('2');
       return;
     }
     if (feeBreakdown.isBelowHardMinimum) {
@@ -1316,7 +1282,7 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
               </div>
             </div>
 
-            {/* 3. Building Society, Weekly Slot, Priority Pass & Address */}
+            {/* 3. Building Society, Weekly Slot & Address */}
             <div
               id="slot-section"
               className="scroll-mt-28 bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] rounded-2xl p-5 sm:p-6 space-y-6"
@@ -1404,62 +1370,16 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
                 </div>
               </div>
 
-              {/* Time Slots + Priority Enforcement */}
+              {/* Time Slots */}
               <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-semibold uppercase tracking-wider text-[#52635C] dark:text-[#94A39E] flex items-center gap-1.5">
-                    <Clock className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
-                    <span>
-                      Available Slots for {societyWeeklyDay} ({nextBuildingDayInfo.formattedDate})
-                    </span>
-                  </label>
-                  {!isPriorityMember && onNavigateToAccount && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundFx.playClick();
-                        onNavigateToAccount();
-                      }}
-                      className="text-xs font-semibold text-[#D97706] dark:text-[#FBBF24] hover:underline cursor-pointer"
-                    >
-                      Unlock 7–9 AM Priority slot →
-                    </button>
-                  )}
-                </div>
+                <label className="text-xs font-semibold uppercase tracking-wider text-[#52635C] dark:text-[#94A39E] flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
+                  <span>
+                    Available Slots for {societyWeeklyDay} ({nextBuildingDayInfo.formattedDate})
+                  </span>
+                </label>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {PRIORITY_MORNING_SLOTS.map((slot) => (
-                    <button
-                      key={slot}
-                      type="button"
-                      disabled={!isPriorityMember}
-                      onClick={() => {
-                        if (!isPriorityMember) return;
-                        soundFx.playClick();
-                        setSelectedSlot(slot);
-                      }}
-                      className={`min-h-[48px] px-4 py-3 rounded-xl text-sm font-semibold border text-left transition-colors flex items-center justify-between gap-2 ${
-                        !isPriorityMember
-                          ? 'bg-[#F7FAF8] dark:bg-[#0F1714] text-[#94A39E] border-[#E2E8E5] dark:border-[#263630] opacity-75 cursor-not-allowed'
-                          : selectedSlot === slot
-                          ? 'bg-amber-50 dark:bg-amber-950/30 text-[#1E293B] dark:text-[#F1F5F3] border-[#F59E0B] dark:border-[#FBBF24] cursor-pointer'
-                          : 'bg-white dark:bg-[#0F1714] text-[#1E293B] dark:text-[#F1F5F3] border-[#E2E8E5] dark:border-[#263630] cursor-pointer'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        {isPriorityMember ? (
-                          <Crown className="w-4 h-4 text-[#D97706] dark:text-[#FBBF24] shrink-0" />
-                        ) : (
-                          <Lock className="w-4 h-4 shrink-0" />
-                        )}
-                        <span>{slot}</span>
-                      </span>
-                      <span className="text-xs font-semibold text-[#D97706] dark:text-[#FBBF24] shrink-0">
-                        {isPriorityMember ? 'Priority' : 'Subscribers'}
-                      </span>
-                    </button>
-                  ))}
-
                   {slots.map((slot) => (
                     <button
                       key={slot}
@@ -1478,38 +1398,6 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
                     </button>
                   ))}
                 </div>
-              </div>
-
-              {/* Priority Pass Card (Always Visible, Linked to Real Plan) */}
-              <div className="rounded-2xl border border-[#F59E0B]/35 bg-amber-50/50 dark:bg-[#14201C] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <Crown className="w-5 h-5 text-[#D97706] dark:text-[#FBBF24] shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <div className="font-semibold text-sm text-[#1E293B] dark:text-[#F1F5F3]">
-                      {isPriorityMember
-                        ? `${activeSubscriptionPlan?.name || 'ReScrap Priority Membership'} Active`
-                        : `Priority Pass (from ₹${ECONOMICS_CONFIG.subscriptionPlansInr.basicPriority}/month)`}
-                    </div>
-                    <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E]">
-                      {isPriorityMember
-                        ? `Saved on your account${currentUser?.subscriptionRenewsAt ? ` · Renews ${currentUser.subscriptionRenewsAt}` : ''}. Lower ₹${ECONOMICS_CONFIG.subscriberMinFreePickupValueInr} free-pickup threshold, discounted ₹${ECONOMICS_CONFIG.subscriberSmallPickupFeeInr} small-order fee (₹20 off), 7–9 AM early slots, and monthly PDF reports enabled.`
-                        : `Lowers your free-pickup threshold to ₹${ECONOMICS_CONFIG.subscriberMinFreePickupValueInr}, gives ₹20 off small-order pickup fees (₹${ECONOMICS_CONFIG.subscriberSmallPickupFeeInr} instead of ₹${ECONOMICS_CONFIG.smallPickupFeeInr}), unlocks 7–9 AM early slots, and includes monthly PDF reports.`}
-                    </p>
-                  </div>
-                </div>
-                {onNavigateToAccount && (
-                  <button
-                    type="button"
-                    id="btn-manage-priority-pass"
-                    onClick={() => {
-                      soundFx.playClick();
-                      onNavigateToAccount();
-                    }}
-                    className={`${SURFACE.outlineCta} shrink-0`}
-                  >
-                    {isPriorityMember ? 'Manage Plan' : 'Activate in Account'}
-                  </button>
-                )}
               </div>
 
               {savedAddresses.length > 0 && (
@@ -1697,11 +1585,9 @@ export const HomeBookPickup: React.FC<HomeBookPickupProps> = ({
                     {feeBreakdown.isBelowHardMinimum
                       ? `Min ₹${ECONOMICS_CONFIG.hardMinBookingValueInr}`
                       : feeBreakdown.pickupFeeInr > 0
-                      ? `-₹${feeBreakdown.pickupFeeInr}${isPriorityMember ? ' (Priority ₹20 off)' : ''}`
+                      ? `-₹${feeBreakdown.pickupFeeInr}`
                       : feeBreakdown.isBelowMinimum
                       ? `₹${feeBreakdown.applicableSmallPickupFeeInr} (< ₹${feeBreakdown.effectiveFreeThresholdInr})`
-                      : isPriorityMember
-                      ? 'Free (Priority)'
                       : 'Free'}
                   </span>
                 </div>

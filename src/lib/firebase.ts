@@ -41,11 +41,11 @@ import {
   SOCIETY_SCHEDULES,
   STANDARD_SOCIETY_SLOTS,
   isValidWeekdayName,
-  calculateSubscriptionRenewalDate,
   type SocietySchedule,
   type MandiRateRecord,
 } from '../config/economicsConfig';
-import residentPortraitImg from '../assets/images/resident_portrait_editorial_1795609177754.webp';
+// TODO: Replace /public/images/avatar-neutral-placeholder.svg or rely on Google account photoURL
+const residentPortraitImg = '/images/avatar-neutral-placeholder.svg';
 
 // Initialize Firebase App
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
@@ -630,33 +630,6 @@ export async function saveBookingToFirestore(booking: Booking, userId: string): 
     await setDoc(bookingRef, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
-
-export async function updateUserSubscriptionInFirestore(
-  userId: string,
-  subscriptionPlan: 'none' | 'priority_49' | 'gold_99',
-  subscriptionActive: boolean
-): Promise<{
-  subscriptionPlan: 'none' | 'priority_49' | 'gold_99';
-  subscriptionActive: boolean;
-  subscriptionRenewsAt: string;
-}> {
-  const safeId = sanitizeDocId(userId);
-  const path = `users/${safeId}`;
-  const userRef = doc(db, 'users', safeId);
-  // Calculate real renewal date as exactly one calendar month from activation
-  const subscriptionRenewsAt = subscriptionActive ? calculateSubscriptionRenewalDate() : '';
-  try {
-    await updateDoc(userRef, {
-      subscriptionPlan,
-      subscriptionActive,
-      subscriptionRenewsAt,
-      updatedAt: new Date().toISOString(),
-    });
-    return { subscriptionPlan, subscriptionActive, subscriptionRenewsAt };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 

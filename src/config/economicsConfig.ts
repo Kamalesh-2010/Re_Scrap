@@ -3,7 +3,7 @@ import { ScrapCategory } from '../types';
 /**
  * Single Source of Truth for ReScrap Economics & Unit-Profitability Configuration
  * -------------------------------------------------------------------------------
- * Tweak any threshold, fee, partner pay rate, spread, subscription tier, or
+ * Tweak any threshold, fee, partner pay rate, spread, or
  * RWA sponsorship figure here without hunting across components.
  */
 
@@ -17,19 +17,6 @@ export type WeekdayName =
   | 'Friday'
   | 'Saturday'
   | 'Sunday';
-
-export interface SubscriptionPlan {
-  id: 'priority_49' | 'gold_99';
-  name: string;
-  monthlyFeeInr: number;
-  tagline: string;
-  badge: string;
-  priorityMorningSlots: boolean;
-  freePickupGuarantee: boolean;
-  monthlyReportPdf: boolean;
-  bonusPointsPct: number;
-  features: string[];
-}
 
 export interface HighValueUpsellItem {
   id: string;
@@ -50,17 +37,11 @@ export const ECONOMICS_CONFIG = {
   /** Hard floor (INR) below which doorstep pickup cannot be booked. */
   hardMinBookingValueInr: 100,
 
-  /** Minimum scrap value (INR) required for a free doorstep pickup (non-subscribers). */
+  /** Minimum scrap value (INR) required for a free doorstep pickup. */
   minPickupValueInr: 500,
 
-  /** Lower free-pickup threshold (INR) for active Priority / Gold subscribers. */
-  subscriberMinFreePickupValueInr: 350,
-
-  /** Convenience fee (INR) charged on ₹100–₹499 non-subscriber orders. */
+  /** Convenience fee (INR) charged on ₹100–₹499 orders. */
   smallPickupFeeInr: 50,
-
-  /** Discounted small-order pickup fee (INR) charged on ₹100–₹349 subscriber orders (₹20 off). */
-  subscriberSmallPickupFeeInr: 30,
 
   /** Default partner compensation mode used across dispatch & booking estimates. */
   defaultPartnerPayModel: 'per_kg' as PartnerPayModel,
@@ -112,7 +93,7 @@ export const ECONOMICS_CONFIG = {
     roundingStepInr: 0.5,
   },
 
-  // ── Phase 2: Raise Revenue Per Pickup (Buy-Sell Spreads & Subscriptions) ────
+  // ── Phase 2: Buy-Sell Spreads ──────────────────────────────────────────────
   /**
    * Wholesale market sell multiplier over household scrap rates (derived fallback
    * when an item is not listed in benchmarkWholesaleRatesPerKg).
@@ -151,12 +132,6 @@ export const ECONOMICS_CONFIG = {
     'clothes-textile': 12.5, // Resident ₹7.5 -> Benchmark Shredder ₹12.5
     'glass-bottles': 6.0, // Resident ₹2.0 -> Benchmark Bottler ₹6.0
   } as Record<string, number>,
-
-  /** Priority household membership tiers (INR / month). */
-  subscriptionPlansInr: {
-    basicPriority: 149,
-    familyZeroWaste: 299,
-  },
 
   /** Daily Gemini Vision/Voice call cap per signed-in resident to control cloud AI expense. */
   maxAiCallsPerUserPerDay: 12,
@@ -338,48 +313,6 @@ export const HIGH_VALUE_UPSELL_ITEMS: HighValueUpsellItem[] = [
   },
 ];
 
-/**
- * Available monthly subscription plans.
- */
-export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
-  {
-    id: 'priority_49',
-    name: 'ReScrap Priority Green',
-    monthlyFeeInr: ECONOMICS_CONFIG.subscriptionPlansInr.basicPriority,
-    tagline: 'Ideal for busy apartments and monthly recyclers',
-    badge: 'Popular',
-    priorityMorningSlots: true,
-    freePickupGuarantee: true,
-    monthlyReportPdf: true,
-    bonusPointsPct: 5,
-    features: [
-      'Priority early-morning 07:00 AM – 09:00 AM arrival slots',
-      `Lower ₹${ECONOMICS_CONFIG.subscriberMinFreePickupValueInr} free-pickup threshold + ₹${ECONOMICS_CONFIG.smallPickupFeeInr - ECONOMICS_CONFIG.subscriberSmallPickupFeeInr} off small-order pickup fees (₹${ECONOMICS_CONFIG.subscriberSmallPickupFeeInr} instead of ₹${ECONOMICS_CONFIG.smallPickupFeeInr})`,
-      'Monthly RWA zero-waste carbon report (PDF)',
-      '+5% bonus Eco-Points on all weighed scrap',
-    ],
-  },
-  {
-    id: 'gold_99',
-    name: 'Zero-Waste Family Gold',
-    monthlyFeeInr: ECONOMICS_CONFIG.subscriptionPlansInr.familyZeroWaste,
-    tagline: 'Premium concierge cleanouts & hazardous e-waste care',
-    badge: 'VIP Club',
-    priorityMorningSlots: true,
-    freePickupGuarantee: true,
-    monthlyReportPdf: true,
-    bonusPointsPct: 10,
-    features: [
-      'Everything in Priority Green, plus guaranteed same-day EV van dispatch on request',
-      `Lower ₹${ECONOMICS_CONFIG.subscriberMinFreePickupValueInr} free-pickup threshold + ₹${ECONOMICS_CONFIG.smallPickupFeeInr - ECONOMICS_CONFIG.subscriberSmallPickupFeeInr} off small-order pickup fees`,
-      'Free doorstep safe pickup for lead batteries & toxic e-waste',
-      'Certified corporate-grade data wiping statement',
-      'Official framed Annual Society Eco-Hero Certificate (PDF)',
-      '+10% bonus Eco-Points & store discount vouchers',
-    ],
-  },
-];
-
 export interface SocietySchedule {
   id: string;
   cityId: string;
@@ -401,43 +334,12 @@ export interface SocietySchedule {
   updatedAt?: string;
 }
 
-/** Early-morning slots reserved strictly for active Priority/Gold subscribers. */
-export const PRIORITY_MORNING_SLOTS = ['07:00 AM - 09:00 AM'] as const;
-
 export const STANDARD_SOCIETY_SLOTS = [
   '09:00 AM - 11:00 AM',
   '11:00 AM - 01:00 PM',
   '02:00 PM - 04:00 PM',
   '04:30 PM - 06:30 PM',
 ];
-
-export function isPrioritySlot(slot: string): boolean {
-  return (PRIORITY_MORNING_SLOTS as readonly string[]).includes(slot);
-}
-
-/**
- * Calculates the real subscription renewal date as exactly one calendar month
- * from activation (clamping end-of-month dates such as Jan 31 -> Feb 28).
- */
-export function calculateSubscriptionRenewalDate(fromDate: Date = new Date()): string {
-  const targetYear = fromDate.getFullYear();
-  const targetMonth = fromDate.getMonth() + 1;
-  const originalDay = fromDate.getDate();
-
-  // Compute last day of the target month so Jan 31 clamps cleanly to Feb 28/29
-  const lastDayOfTargetMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
-  const renewalDate = new Date(
-    targetYear,
-    targetMonth,
-    Math.min(originalDay, lastDayOfTargetMonth)
-  );
-
-  return renewalDate.toLocaleDateString('en-IN', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-}
 
 /**
  * Seed & offline fallback list for the Firestore `societies` collection.
@@ -860,12 +762,10 @@ export function computeSafeSmallPickupFee(
 
 /**
  * Computes net household payout, hard booking floor, and pickup fee given gross scrap value.
- * Preserves backward-compatible fields while adding hard-minimum and subscriber-tier guardrails.
  */
 export function computePickupFeeBreakdown(
   grossScrapValueInr: number,
-  feeAccepted: boolean,
-  hasSubscription = false
+  feeAccepted: boolean
 ): {
   isBelowHardMinimum: boolean;
   hardMinShortfallInr: number;
@@ -883,12 +783,8 @@ export function computePickupFeeBreakdown(
     ? Math.max(0, ECONOMICS_CONFIG.hardMinBookingValueInr - roundedGross)
     : 0;
 
-  const effectiveFreeThresholdInr = hasSubscription
-    ? ECONOMICS_CONFIG.subscriberMinFreePickupValueInr
-    : ECONOMICS_CONFIG.minPickupValueInr;
-  const applicableSmallPickupFeeInr = hasSubscription
-    ? ECONOMICS_CONFIG.subscriberSmallPickupFeeInr
-    : ECONOMICS_CONFIG.smallPickupFeeInr;
+  const effectiveFreeThresholdInr = ECONOMICS_CONFIG.minPickupValueInr;
+  const applicableSmallPickupFeeInr = ECONOMICS_CONFIG.smallPickupFeeInr;
 
   const isBelowMinimum = roundedGross > 0 && roundedGross < effectiveFreeThresholdInr;
   const shortfallInr = isBelowMinimum

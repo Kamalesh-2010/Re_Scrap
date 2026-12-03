@@ -26,10 +26,6 @@ export interface UserProfile {
   ecoPoints?: number;
   totalEarnings?: number;
   totalWeightSoldKg?: number;
-  // Phase 2 Subscription (monthly priority & family plans configured in economicsConfig)
-  subscriptionPlan?: 'none' | 'priority_49' | 'gold_99';
-  subscriptionActive?: boolean;
-  subscriptionRenewsAt?: string;
 }
 
 export interface ScrapItem {

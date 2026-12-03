@@ -24,9 +24,9 @@ import { StickyChapterNav } from '../design-system/components';
 import { PageHero, StoryChapter, PageFaqAndCta } from '../design-system/PageStory';
 import { MOTION_CONFIG } from '../design-system/tokens';
 import { useLiteMode } from '../context/LiteModeContext';
-import paperBalesImg from '../assets/images/circular_paper_bales_1795609179018.webp';
-import smartScaleImg from '../assets/images/quantum_smart_scale_1793800931433.webp';
-import recyclingHubImg from '../assets/images/smart_recycling_hub_1793800916492.webp';
+import paperBalesImg from '../assets/images/scrap_paper_bundles_1796301406963.jpg';
+import smartScaleImg from '../assets/images/scrap_metals_copper_1796301409076.jpg';
+import recyclingHubImg from '../assets/images/scrap_plastic_bottles_1796301406098.jpg';
 import {
   AnimatedCounter,
   SpotlightSpecCard,
@@ -737,6 +737,7 @@ export const AiScrapVision: React.FC<AiScrapVisionProps> = ({
                   <img
                     src={currentImage}
                     alt="Scrap camera preview"
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover opacity-90"
                   />
                 )}
@@ -779,6 +780,7 @@ export const AiScrapVision: React.FC<AiScrapVisionProps> = ({
                           src={preset.imageUrl}
                           alt={preset.title}
                           loading="lazy"
+                          referrerPolicy="no-referrer"
                           className="h-14 w-14 rounded-xl object-cover border border-[#E2E8E5] dark:border-[#263630] shrink-0"
                         />
                         <div className="min-w-0 flex-1">
@@ -855,6 +857,7 @@ export const AiScrapVision: React.FC<AiScrapVisionProps> = ({
                       <img
                         src={currentImage}
                         alt="Household scrap photo"
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
 

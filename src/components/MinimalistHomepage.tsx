@@ -1,21 +1,19 @@
 import React, { Suspense, lazy, useState, useEffect, useRef } from 'react';
-import { motion, useScroll, useTransform, AnimatePresence, useReducedMotion } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   ArrowRight,
+  ArrowUpRight,
   Box,
   Camera,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
+  CheckCircle2,
+  Cpu,
   MapPin,
-  ArrowUpRight,
+  Scale,
+  ShieldCheck,
+  Truck,
+  Zap,
 } from 'lucide-react';
-import {
-  Booking,
-  CityProfile,
-  ImpactStats,
-  ScrapItem,
-} from '../types';
+import { Booking, CityProfile, ImpactStats, ScrapItem } from '../types';
 import { SCRAP_ITEMS } from '../data/mockData';
 import { ECONOMICS_CONFIG } from '../config/economicsConfig';
 import type { AppView } from './Header';
@@ -24,20 +22,16 @@ import { CountUp, StickyChapterNav } from '../design-system/components';
 import { PageFaqAndCta } from '../design-system/PageStory';
 import { useLiteMode } from '../context/LiteModeContext';
 
+import heroPickupImg from '../assets/images/hero_scrap_pickup_1796301411820.jpg';
+import paperBundlesImg from '../assets/images/scrap_paper_bundles_1796301406963.jpg';
+import plasticBottlesImg from '../assets/images/scrap_plastic_bottles_1796301406098.jpg';
+import metalsCopperImg from '../assets/images/scrap_metals_copper_1796301409076.jpg';
+import digitalWeighingImg from '../assets/images/scrap_digital_weighing_1796301407217.jpg';
+import collectionVanImg from '../assets/images/scrap_collection_van_1796301409617.jpg';
+
 const SmartScale3DModal = lazy(() =>
   import('./SmartScale3DModal').then((m) => ({ default: m.SmartScale3DModal }))
 );
-
-import heroImg from '../assets/images/hero_minimalist_recycling_1795609177860.webp';
-import evPickupImg from '../assets/images/ev_doorstep_pickup_1795609178764.webp';
-import circularBalesImg from '../assets/images/circular_paper_bales_1795609179018.webp';
-import residentPortraitImg from '../assets/images/resident_portrait_editorial_1795609177754.webp';
-import smartScaleImg from '../assets/images/quantum_smart_scale_1793800931433.webp';
-import smartHubImg from '../assets/images/smart_recycling_hub_1793800916492.webp';
-import seedNotebooksImg from '../assets/images/restore_seed_notebooks_1795437433347.webp';
-import solarLampImg from '../assets/images/restore_solar_lamp_1795437433283.webp';
-import petSleeveImg from '../assets/images/restore_pet_sleeve_1795437434026.webp';
-import zeroWasteKitImg from '../assets/images/restore_zerowaste_kit_1795437433634.webp';
 
 interface MinimalistHomepageProps {
   currentCity: CityProfile;
@@ -52,85 +46,78 @@ interface MinimalistHomepageProps {
   onOpenDropBoxLocator: () => void;
 }
 
-const CYLINDER_SHOWCASE = [
+const COLLECTED_CATEGORIES = [
   {
-    id: 'scale',
-    title: 'Calibrated Digital Scale',
-    subtitle: 'BIS Legal Metrology · ±2g precision',
-    image: smartScaleImg,
-    action: 'collector' as AppView,
-  },
-  {
-    id: 'hub',
-    title: 'Neighborhood Drop-Box',
-    subtitle: 'Instant QR weight & UPI cash',
-    image: smartHubImg,
+    id: 'paper',
+    span: 'lg:col-span-7',
+    title: 'Paper & Cardboard',
+    subtitle: 'Daily newspapers, school notebooks & flattened courier cartons',
+    rateHint: 'From ₹11.5 – ₹16.5 / kg',
+    image: paperBundlesImg,
+    alt: 'Sorted twine-tied bundles of newspapers, notebooks, and flattened cardboard boxes in morning light',
     action: 'rates' as AppView,
   },
   {
-    id: 'notebooks',
-    title: 'Seed-Paper Notebooks',
-    subtitle: 'Made from household paper',
-    image: seedNotebooksImg,
-    action: 'rewards' as AppView,
+    id: 'plastic',
+    span: 'lg:col-span-5',
+    title: 'Plastics & PET Bottles',
+    subtitle: 'Rinsed water bottles, milk pouches & household HDPE containers',
+    rateHint: 'From ₹18 – ₹28 / kg',
+    image: plasticBottlesImg,
+    alt: 'Clean rinsed PET water bottles and household plastic containers sorted in a collection crate',
+    action: 'rates' as AppView,
   },
   {
-    id: 'lamp',
-    title: 'Upcycled Solar Desk Lamp',
-    subtitle: 'Recovered alloy & PET housing',
-    image: solarLampImg,
-    action: 'rewards' as AppView,
+    id: 'metals',
+    span: 'lg:col-span-5',
+    title: 'Copper, Brass & Aluminium',
+    subtitle: 'Cans, kitchen steel utensils, brass fittings & electrical wire',
+    rateHint: 'Up to ₹520 / kg',
+    image: metalsCopperImg,
+    alt: 'Sorted household aluminium cans, stainless steel cookware, brass fittings, and copper coils',
+    action: 'rates' as AppView,
   },
   {
-    id: 'sleeve',
-    title: 'Recycled PET Laptop Sleeve',
-    subtitle: '14 diverted bottles per sleeve',
-    image: petSleeveImg,
-    action: 'rewards' as AppView,
-  },
-  {
-    id: 'kit',
-    title: 'Zero-Waste Home Kit',
-    subtitle: 'Redeemable with Eco-Points',
-    image: zeroWasteKitImg,
-    action: 'rewards' as AppView,
+    id: 'weighing',
+    span: 'lg:col-span-7',
+    title: 'Open Digital Doorstep Weighing',
+    subtitle: 'Calibrated portable platform scale readings shown live on your phone',
+    rateHint: 'Zero bag or moisture cuts',
+    image: digitalWeighingImg,
+    alt: 'Stainless steel digital weighing scale displaying 12.45 kg for a bundled newspaper stack on a porch',
+    action: 'collector' as AppView,
   },
 ];
 
-const RESIDENT_TESTIMONIALS = [
+const APP_PREVIEW_TABS = [
   {
-    id: 1,
-    name: 'Ananya Deshmukh',
-    role: 'Homeowner · HSR Layout, Bengaluru',
-    quote:
-      'I booked in thirty seconds, followed our collector on the clean route view, and got ₹460 in my UPI account before he left our gate.',
-    image: residentPortraitImg,
+    id: 'book',
+    tabLabel: '01. Book Pickup',
+    title: 'Pick scrap categories and your weekly apartment slot in seconds',
+    summary:
+      'Add newspapers, cartons, metals, or appliances, see upfront convenience fee rules before confirming, and get a 4-digit doorstep verification PIN.',
+    ctaLabel: 'Open Book Pickup',
+    action: 'home' as AppView,
   },
   {
-    id: 2,
-    name: 'Rameshwar Kulkarni',
-    role: 'RWA Secretary · Green Glen Heights',
-    quote:
-      'Moving our society weekend drives to ReScrap removed every weighing dispute. Families get crisp digital receipts and instant payouts.',
-    image: evPickupImg,
+    id: 'rates',
+    tabLabel: '02. Live Rates',
+    title: 'Compare daily per-kg prices indexed to your local city mandi',
+    summary:
+      'Every household material has a fixed transparent range published daily, with free price alerts when copper, paper, or metal rates rise.',
+    ctaLabel: 'Explore Live Rates',
+    action: 'rates' as AppView,
   },
   {
-    id: 3,
-    name: 'Meera Nair',
-    role: 'Architect · Bandra West, Mumbai',
-    quote:
-      'Uploading a photo of our old cartons gave an exact price range right away. Hygienic, polite staff, and zero soggy-paper cuts.',
-    image: circularBalesImg,
+    id: 'weighing',
+    tabLabel: '03. Scale & Instant UPI',
+    title: 'Verify weight batch-by-batch and receive cash straight to UPI',
+    summary:
+      'Each item batch is weighed on a digital Bluetooth scale with timestamped photo evidence and settled instantly to GPay, PhonePe, or Paytm.',
+    ctaLabel: 'Track Collector & Scale',
+    action: 'collector' as AppView,
   },
-  {
-    id: 4,
-    name: 'Vikramaditya Rao',
-    role: 'Product Lead · Jubilee Hills, Hyderabad',
-    quote:
-      'Turning old monitors and copper wires into instant bank cash feels effortless. Even my parents love the calm, simple booking steps.',
-    image: smartScaleImg,
-  },
-];
+] as const;
 
 export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
   currentCity,
@@ -138,14 +125,19 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
   activeBooking,
   onNavigate,
   onQuickBookBundle,
-  onSelectCity,
   onOpenCityModal,
-  onOpenVoiceAssistant,
 }) => {
   const { isLiteMode } = useLiteMode();
   const prefersReduced = useReducedMotion();
   const staticMode = Boolean(isLiteMode || prefersReduced);
+
   const [is3DOpen, setIs3DOpen] = useState(false);
+  const [selectedBundleId, setSelectedBundleId] = useState<'raddi' | 'kitchen' | 'ewaste'>('raddi');
+  const [bundleWeightKg, setBundleWeightKg] = useState<number>(18);
+  const [activePreviewId, setActivePreviewId] = useState<'book' | 'rates' | 'weighing'>('book');
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [vanImgFailed, setVanImgFailed] = useState(false);
+
   const marqueeRef = useRef<HTMLElement>(null);
   const [isMarqueeInView, setIsMarqueeInView] = useState(true);
 
@@ -160,14 +152,10 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
     return () => obs.disconnect();
   }, []);
 
-  // Interactive Household Quick Estimate Bundle state
-  const [selectedBundleId, setSelectedBundleId] = useState<'raddi' | 'kitchen' | 'ewaste'>('raddi');
-  const [bundleWeightKg, setBundleWeightKg] = useState<number>(18);
-
   const BUNDLE_PRESETS = {
     raddi: {
-      label: 'Monthly Paper & Boxes',
-      desc: 'Newspapers, magazines & folded courier cartons',
+      label: 'Paper & Cartons',
+      desc: 'Newspapers, notebooks & folded courier boxes',
       baseRate: 14.5,
       items: (kg: number) => ({
         'paper-newspaper': Math.max(1, Math.round(kg * 0.65)),
@@ -175,8 +163,8 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
       }),
     },
     kitchen: {
-      label: 'Bottles & Metal Utensils',
-      desc: 'PET bottles, cans, iron & old aluminium',
+      label: 'Plastics & Metals',
+      desc: 'PET bottles, cans, iron & old aluminium utensils',
       baseRate: 32.0,
       items: (kg: number) => ({
         'plastic-pet': Math.max(1, Math.round(kg * 0.45)),
@@ -185,7 +173,7 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
       }),
     },
     ewaste: {
-      label: 'Electronics & Copper Mix',
+      label: 'E-Waste & Copper',
       desc: 'Old laptops, copper cables & small appliances',
       baseRate: 165.0,
       items: (kg: number) => ({
@@ -196,349 +184,40 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
   };
 
   const activeBundle = BUNDLE_PRESETS[selectedBundleId];
-  const estimatedBundleCash = Math.round(bundleWeightKg * activeBundle.baseRate * currentCity.baseIndex);
-
-  // Section 1: About Parallax (vertical-only inside clipped frame for grid stability)
-  const aboutRef = useRef<HTMLDivElement>(null);
-  const { scrollYProgress: aboutProgress } = useScroll({
-    target: aboutRef,
-    offset: ['start end', 'end start'],
-  });
-  const parallaxY = useTransform(aboutProgress, [0, 1], [18, -18]);
-  const parallaxScale = useTransform(aboutProgress, [0, 0.5, 1], [1.04, 1, 1.03]);
-
-  // Responsive matchMedia for Slot-Machine Drum row height
-  const [isSmUp, setIsSmUp] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 640 : true
+  const estimatedBundleCash = Math.round(
+    bundleWeightKg * activeBundle.baseRate * currentCity.baseIndex
   );
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const mq = window.matchMedia('(min-width: 640px)');
-    const sync = () => setIsSmUp(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
-
-  // Section 2: Slot-Machine Drum Impact Counter
-  const drumRef = useRef<HTMLDivElement>(null);
-  const { scrollYProgress: drumProgress } = useScroll({
-    target: drumRef,
-    offset: ['start start', 'end end'],
-  });
-  const [drumIndex, setDrumIndex] = useState(0);
-
-  useEffect(() => {
-    return drumProgress.on('change', (v) => {
-      const idx = Math.min(3, Math.max(0, Math.floor(v * 3.99)));
-      setDrumIndex(idx);
-    });
-  }, [drumProgress]);
-
-  const drumMetrics = [
-    {
-      step: '01',
-      value: `${Math.round(impactStats.totalScrapRecycledKg)}+ kg`,
-      label: 'Household Scrap Recycled',
-    },
-    {
-      step: '02',
-      value: `₹${impactStats.totalEarningsInr.toLocaleString('en-IN')}`,
-      label: 'Instant Cash Settled',
-    },
-    {
-      step: '03',
-      value: '12 sec',
-      label: 'Scale-to-UPI Payout',
-    },
-    {
-      step: '04',
-      value: `${currentCity.activeCollectors} vans`,
-      label: `Clean EV Fleet in ${currentCity.name}`,
-    },
-  ];
-
-  // Section 3: Rotating Orbital Dial + 4 Steps
-  const orbitalRef = useRef<HTMLDivElement>(null);
-  const { scrollYProgress: orbitalProgress } = useScroll({
-    target: orbitalRef,
-    offset: ['start start', 'end end'],
-  });
-  const dialRotate = useTransform(orbitalProgress, [0, 1], [0, 360]);
-  const [activeBasket, setActiveBasket] = useState(0);
-
-  useEffect(() => {
-    return orbitalProgress.on('change', (v) => {
-      const idx = Math.min(3, Math.max(0, Math.floor(v * 3.99)));
-      setActiveBasket(idx);
-    });
-  }, [orbitalProgress]);
 
   const workflowSteps = [
     {
       num: '01',
-      shortTitle: 'Book',
-      title: 'Book in 3 taps or a photo',
-      desc: 'Pick your scrap items and choose a 2-hour doorstep window. Or upload a photo to check value first.',
+      title: 'Pick your items & society slot',
+      desc: 'Choose newspapers, plastics, metals, or electronics in under 30 seconds or scan a photo to preview value.',
       cta: 'Book Pickup',
       action: () => onNavigate('home'),
     },
     {
       num: '02',
-      shortTitle: 'Pickup',
-      title: 'Pickup at your gate',
-      desc: 'Track your verified collector arriving on time, and confirm with a simple 4-digit doorstep PIN.',
+      title: 'Clean doorstep arrival on schedule',
+      desc: 'Follow your police-verified collector on the way to your gate and share a 4-digit confirmation PIN.',
       cta: 'Track Pickup',
       action: () => onNavigate('collector'),
     },
     {
       num: '03',
-      shortTitle: 'Weigh',
-      title: 'Weigh on digital scale',
-      desc: 'Watch every bag weighed openly on a Bluetooth digital scale with zero unfair deductions.',
-      cta: 'See Smart Scale',
+      title: 'Open digital weighing on screen',
+      desc: 'Every bag is weighed in front of you on a certified Bluetooth scale with zero moisture or box cuts.',
+      cta: 'See Digital Scale',
       action: () => onNavigate('collector'),
     },
     {
       num: '04',
-      shortTitle: 'Get paid',
-      title: 'Get paid via instant UPI',
-      desc: 'Receive cash straight into GPay, PhonePe, or Paytm right away, plus Eco-Points for rewards.',
-      cta: 'View Rewards',
-      action: () => onNavigate('rewards'),
+      title: 'Instant UPI payout & receipt',
+      desc: 'Money lands directly in GPay, PhonePe, or Paytm alongside an itemized digital receipt and Eco-Points.',
+      cta: 'View Impact',
+      action: () => onNavigate('impact'),
     },
   ];
-
-  // Section 6: Spotlight Corner-Bracket Cards
-  const [hoveredFeatureId, setHoveredFeatureId] = useState<string | null>(null);
-
-  const handleCardMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    e.currentTarget.style.setProperty('--mouse-x', `${e.clientX - rect.left}px`);
-    e.currentTarget.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`);
-  };
-
-  const capabilityCards = [
-    {
-      id: 'pickup',
-      title: '3-Step Doorstep Booking',
-      desc: 'Choose a convenient 2-hour window in under 30 seconds using saved home addresses.',
-      cta: 'Schedule Pickup',
-      onClick: () => onNavigate('home'),
-    },
-    {
-      id: 'vision',
-      title: 'AI Photo Estimator',
-      desc: 'Upload or snap a photo of household scrap to preview weight and instant cash value.',
-      cta: 'Estimate by Photo',
-      onClick: () => onNavigate('vision'),
-    },
-    {
-      id: 'rates',
-      title: 'Live Transparent Rates',
-      desc: 'Browse today’s verified rates across paper, plastics, metals, and e-waste with price alerts.',
-      cta: 'View Rate Card',
-      onClick: () => onNavigate('rates'),
-    },
-    {
-      id: 'scale',
-      title: 'Live Tracking & Smart Scale',
-      desc: 'Verify your executive’s ID, watch live arrival, and see real-time digital scale weight.',
-      cta: 'Track & Weigh',
-      onClick: () => onNavigate('collector'),
-    },
-    {
-      id: 'rewards',
-      title: 'Eco-Rewards & ReStore',
-      desc: 'Turn every ₹1 earned into Eco-Points redeemable for zero-waste home goods and vouchers.',
-      cta: 'Open Rewards',
-      onClick: () => onNavigate('rewards'),
-    },
-    {
-      id: 'society',
-      title: 'Apartment & RWA Drives',
-      desc: 'Coordinate clean weekend recycling drives for your residential society with bonus payouts.',
-      cta: 'View Society Hub',
-      onClick: () => onNavigate('society'),
-    },
-  ];
-
-  // Section 7: 3D Cylindrical Carousel (Kinetic Dampening, Viscous Friction & Critically Damped Snap Physics)
-  const [cylAngle, setCylAngle] = useState(0);
-  const [cylRadius, setCylRadius] = useState(310);
-  const [isCylDragging, setIsCylDragging] = useState(false);
-  const [isCylHovering, setIsCylHovering] = useState(false);
-  const isDraggingCylRef = useRef(false);
-  const isHoveringCylRef = useRef(false);
-  const dragStartX = useRef(0);
-  const dragStartAngle = useRef(0);
-  const dragDistanceRef = useRef(0);
-  const velocityRef = useRef(0); // angular velocity in deg/sec
-  const currentAngleRef = useRef(0);
-  const snapTargetRef = useRef<number | null>(null);
-  const cylPhaseRef = useRef<'idle' | 'coasting'>('idle');
-  const pointerSamplesRef = useRef<{ x: number; t: number }[]>([]);
-
-  useEffect(() => {
-    isHoveringCylRef.current = isCylHovering;
-  }, [isCylHovering]);
-
-  useEffect(() => {
-    const updateRadius = () => {
-      if (window.innerWidth < 480) setCylRadius(168);
-      else if (window.innerWidth < 768) setCylRadius(235);
-      else setCylRadius(315);
-    };
-    updateRadius();
-    window.addEventListener('resize', updateRadius);
-    return () => window.removeEventListener('resize', updateRadius);
-  }, []);
-
-  useEffect(() => {
-    const handleWindowPointerMove = (e: PointerEvent) => {
-      if (!isDraggingCylRef.current) return;
-      const now = performance.now();
-      const totalDelta = e.clientX - dragStartX.current;
-      dragDistanceRef.current = Math.max(dragDistanceRef.current, Math.abs(totalDelta));
-
-      const nextAngle = dragStartAngle.current + totalDelta * 0.42;
-      currentAngleRef.current = nextAngle;
-      setCylAngle(nextAngle);
-
-      const samples = pointerSamplesRef.current;
-      samples.push({ x: e.clientX, t: now });
-      // Keep recent 100ms sliding window for clean, jitter-free release velocity
-      while (samples.length > 2 && now - samples[0].t > 100) {
-        samples.shift();
-      }
-    };
-
-    const finishCylinderDrag = () => {
-      if (!isDraggingCylRef.current) return;
-      isDraggingCylRef.current = false;
-      setIsCylDragging(false);
-
-      const now = performance.now();
-      const recent = pointerSamplesRef.current.filter((s) => now - s.t <= 115);
-      if (recent.length >= 2) {
-        const first = recent[0];
-        const last = recent[recent.length - 1];
-        const dtMs = last.t - first.t;
-        if (dtMs >= 8) {
-          const degDelta = (last.x - first.x) * 0.42;
-          const degPerSec = (degDelta / dtMs) * 1000;
-          // Cap max launch spin for natural physical weight
-          velocityRef.current = Math.max(-520, Math.min(520, degPerSec));
-        } else {
-          velocityRef.current = 0;
-        }
-      } else {
-        velocityRef.current = 0;
-      }
-
-      cylPhaseRef.current = Math.abs(velocityRef.current) > 1 ? 'coasting' : 'idle';
-      pointerSamplesRef.current = [];
-    };
-
-    window.addEventListener('pointermove', handleWindowPointerMove, { passive: true });
-    window.addEventListener('pointerup', finishCylinderDrag);
-    window.addEventListener('pointercancel', finishCylinderDrag);
-    window.addEventListener('blur', finishCylinderDrag);
-
-    return () => {
-      window.removeEventListener('pointermove', handleWindowPointerMove);
-      window.removeEventListener('pointerup', finishCylinderDrag);
-      window.removeEventListener('pointercancel', finishCylinderDrag);
-      window.removeEventListener('blur', finishCylinderDrag);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (isLiteMode) return;
-    let rafId = 0;
-    let lastTime = performance.now();
-
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-      lastTime = now;
-
-      if (!isDraggingCylRef.current) {
-        if (snapTargetRef.current !== null) {
-          // Critically damped spring toward explicit card/arrow snap target
-          const diff = snapTargetRef.current - currentAngleRef.current;
-          const stiffness = 115;
-          const damping = 21.5;
-          const accel = diff * stiffness - velocityRef.current * damping;
-          velocityRef.current += accel * dt;
-          currentAngleRef.current += velocityRef.current * dt;
-
-          if (Math.abs(diff) < 0.08 && Math.abs(velocityRef.current) < 0.6) {
-            currentAngleRef.current = snapTargetRef.current;
-            velocityRef.current = 0;
-            snapTargetRef.current = null;
-            cylPhaseRef.current = 'idle';
-          }
-          setCylAngle(currentAngleRef.current);
-        } else if (cylPhaseRef.current === 'coasting') {
-          let v = velocityRef.current;
-
-          // 1. Quadratic aerodynamic dampening at high flick speeds
-          const quadDrag = 0.0016 * v * v * dt;
-          v -= Math.sign(v) * Math.min(Math.abs(v), quadDrag);
-
-          // 2. Exponential viscous friction (firmer if hovering over a card)
-          const baseFriction = isHoveringCylRef.current ? 4.2 : 2.65;
-          // Extra gentle static friction near rest so deceleration finishes smoothly
-          const lowSpeedExtra = Math.abs(v) < 22 ? 1.8 : 0;
-          v *= Math.exp(-(baseFriction + lowSpeedExtra) * dt);
-
-          if (Math.abs(v) <= 0.5) {
-            v = 0;
-            cylPhaseRef.current = 'idle';
-          }
-
-          velocityRef.current = v;
-          currentAngleRef.current += v * dt;
-          setCylAngle(currentAngleRef.current);
-        } else {
-          // Idle phase: smoothly ease into calm ambient drift when not hovering
-          const targetDrift = isHoveringCylRef.current ? 0 : 6.8;
-          let v = velocityRef.current;
-          v += (targetDrift - v) * (1 - Math.exp(-2.0 * dt));
-          if (isHoveringCylRef.current && Math.abs(v) < 0.05) {
-            v = 0;
-          }
-          velocityRef.current = v;
-          if (Math.abs(v) > 0.02) {
-            currentAngleRef.current += v * dt;
-            setCylAngle(currentAngleRef.current);
-          }
-        }
-      }
-
-      rafId = requestAnimationFrame(tick);
-    };
-
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [isLiteMode]);
-
-  const rotateCylinderByStep = (dir: -1 | 1) => {
-    const stepDeg = 360 / CYLINDER_SHOWCASE.length;
-    const base = snapTargetRef.current ?? currentAngleRef.current;
-    snapTargetRef.current = Math.round(base / stepDeg) * stepDeg + dir * stepDeg;
-  };
-
-  // Section 8: 3D Fanned Testimonials
-  const [activeTestimonial, setActiveTestimonial] = useState(0);
-
-  useEffect(() => {
-    if (staticMode) return;
-    const timer = setInterval(() => {
-      setActiveTestimonial((i) => (i + 1) % RESIDENT_TESTIMONIALS.length);
-    }, 5200);
-    return () => clearInterval(timer);
-  }, [staticMode]);
 
   const marqueeRates = SCRAP_ITEMS.slice(0, 7).map((item: ScrapItem) => ({
     id: item.id,
@@ -546,117 +225,148 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
     rate: Number((item.ratePerKg * currentCity.baseIndex).toFixed(1)),
   }));
 
-  const currentStory = RESIDENT_TESTIMONIALS[activeTestimonial];
+  const currentPreviewTab =
+    APP_PREVIEW_TABS.find((t) => t.id === activePreviewId) || APP_PREVIEW_TABS[0];
 
   return (
     <div className="w-full overflow-x-clip">
-      {/* 1. FULL-BLEED CINEMATIC HERO WITH AMBER CTA & LIVE STATS */}
+      {/* 1. SPLIT EDITORIAL HERO */}
       <section
         id="overview"
-        className="relative min-h-[86vh] flex flex-col justify-center items-center px-4 sm:px-6 lg:px-8 pt-24 pb-16 text-white bg-[#1B4332] dark:bg-[#0F1714]"
+        className="bg-[#F7FAF8] dark:bg-[#0F1714] pt-24 pb-16 lg:pt-28 lg:pb-20 px-4 sm:px-6 lg:px-8 border-b border-[#E2E8E5] dark:border-[#263630]"
       >
-        {!isLiteMode && (
-          <img
-            src={heroImg}
-            alt="Sunlit modern Indian home entryway with neatly stacked paper and cartons ready for pickup"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover"
-          />
-        )}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-b from-[#0F1714]/75 via-[#1B4332]/72 to-[#0F1714]/92"
-        />
-
-        <div className="relative z-10 max-w-5xl mx-auto text-center space-y-6">
-          <button
-            type="button"
-            onClick={onOpenCityModal}
-            className="min-h-[44px] px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 backdrop-blur-sm inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-white/95 transition-colors cursor-pointer"
-          >
-            <MapPin className="w-4 h-4 text-[#FBBF24]" />
-            <span>
-              {currentCity.name} · {currentCity.activeCollectors} verified EV pickup vans active
-            </span>
-          </button>
-
-          <h1
-            className="font-display font-bold tracking-tight text-white leading-[1.06]"
-            style={{ fontSize: 'clamp(2.4rem, 5.4vw, 4.5rem)', textWrap: 'balance' }}
-          >
-            Turn household scrap into instant cash.
-          </h1>
-
-          <p className="text-base sm:text-lg text-white/85 max-w-2xl mx-auto leading-relaxed">
-            Clean doorstep pickup on your building&apos;s scheduled day, live BIS digital weighing, and instant GPay, PhonePe, or Paytm payouts.
-          </p>
-
-          <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => onNavigate(activeBooking ? 'collector' : 'home')}
-              className="min-h-[48px] px-7 py-3 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] dark:bg-[#FBBF24] dark:hover:bg-[#F59E0B] dark:text-[#0F1714] font-semibold text-base transition-colors inline-flex items-center gap-2 cursor-pointer shadow-lg shadow-black/25"
-            >
-              <span>{activeBooking ? 'Track active pickup' : 'Book a pickup'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('vision')}
-              className="min-h-[48px] px-5 py-3 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-white font-semibold text-sm sm:text-base transition-colors inline-flex items-center gap-2 cursor-pointer backdrop-blur-sm"
-            >
-              <Camera className="w-4 h-4 text-[#FBBF24]" />
-              <span>AI Photo Estimate</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('rates')}
-              className="min-h-[48px] px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-semibold text-sm sm:text-base transition-colors inline-flex items-center gap-2 cursor-pointer"
-            >
-              <span>Live Rates</span>
-            </button>
-            {!isLiteMode && (
+        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
+          {/* Left Column: Value Proposition & Action */}
+          <div className="lg:col-span-6 flex flex-col justify-between space-y-8">
+            <div className="space-y-6">
               <button
                 type="button"
-                onClick={() => setIs3DOpen(true)}
-                className="min-h-[48px] px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white/95 font-medium text-sm transition-colors inline-flex items-center gap-2 cursor-pointer"
+                onClick={onOpenCityModal}
+                className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-[#52635C] dark:text-[#94A39E] hover:text-[#1B4332] dark:hover:text-[#40916C] transition-colors cursor-pointer"
               >
-                <Box className="w-4 h-4 text-[#FBBF24]" />
-                <span>3D Scale Preview</span>
+                <MapPin className="w-4 h-4 text-[#1B4332] dark:text-[#40916C] shrink-0" />
+                <span>{currentCity.name}</span>
+                <span aria-hidden="true">·</span>
+                <span>{currentCity.activeCollectors} verified pickup vans</span>
+                <span aria-hidden="true">·</span>
+                <span className="underline underline-offset-4">Change city</span>
               </button>
-            )}
+
+              <h1
+                className="font-display font-bold tracking-tight text-[#1E293B] dark:text-[#F1F5F3] leading-[1.06]"
+                style={{ fontSize: 'clamp(2.3rem, 4.4vw, 3.85rem)', textWrap: 'balance' }}
+              >
+                Turn household scrap into instant UPI cash.
+              </h1>
+
+              <p className="text-base sm:text-lg text-[#52635C] dark:text-[#94A39E] max-w-xl leading-relaxed">
+                Doorstep collection on your building’s scheduled day, live BIS-certified digital weighing at your door, and instant payout via GPay, PhonePe, or Paytm.
+              </p>
+
+              <div className="pt-1 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  id="hero-primary-book-cta"
+                  onClick={() => onNavigate(activeBooking ? 'collector' : 'home')}
+                  className="min-h-[48px] px-6 py-3 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] dark:bg-[#FBBF24] dark:hover:bg-[#F59E0B] dark:text-[#0F1714] font-semibold text-sm sm:text-base transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                >
+                  <span>{activeBooking ? 'Track active pickup' : 'Book a pickup'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigate('vision')}
+                  className="min-h-[48px] px-5 py-3 rounded-xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] hover:border-[#1B4332] dark:hover:border-[#40916C] text-[#1E293B] dark:text-[#F1F5F3] font-semibold text-sm sm:text-base transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                >
+                  <Camera className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
+                  <span>Estimate by photo</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigate('rates')}
+                  className="min-h-[48px] px-4 py-3 text-sm sm:text-base font-semibold text-[#1B4332] dark:text-[#40916C] hover:underline whitespace-nowrap cursor-pointer"
+                >
+                  Live Rates
+                </button>
+              </div>
+            </div>
+
+            {/* Quiet Unboxed Key Metrics (Real / Sample-Labelled Only) */}
+            <div className="pt-6 border-t border-[#E2E8E5] dark:border-[#263630] grid grid-cols-3 gap-4 sm:gap-6">
+              <div>
+                <div className="font-data text-xl sm:text-2xl font-bold text-[#1E293B] dark:text-[#F1F5F3] tabular-nums">
+                  <CountUp value={Math.round(impactStats.totalScrapRecycledKg)} suffix=" kg" startFromZero />
+                </div>
+                <p className="text-xs text-[#52635C] dark:text-[#94A39E] mt-1">
+                  Sample account recycled
+                </p>
+              </div>
+              <div>
+                <div className="font-data text-xl sm:text-2xl font-bold text-[#1E293B] dark:text-[#F1F5F3] tabular-nums">
+                  <CountUp value={SCRAP_ITEMS.length} suffix=" types" startFromZero />
+                </div>
+                <p className="text-xs text-[#52635C] dark:text-[#94A39E] mt-1">
+                  Scrap rates updated daily
+                </p>
+              </div>
+              <div>
+                <div className="font-data text-xl sm:text-2xl font-bold text-[#1B4332] dark:text-[#40916C] tabular-nums">
+                  ₹{ECONOMICS_CONFIG.minPickupValueInr}+
+                </div>
+                <p className="text-xs text-[#52635C] dark:text-[#94A39E] mt-1">
+                  Free doorstep pickup
+                </p>
+              </div>
+            </div>
           </div>
 
-          {/* 3 Live Count-Up Proof Stats */}
-          <div className="pt-8 grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-3xl mx-auto text-left">
-            <div className="rounded-2xl bg-[#0F1714]/65 border border-white/15 p-5 backdrop-blur-sm">
-              <p className="text-xs font-semibold uppercase tracking-wider text-white/75">Scrap Recycled</p>
-              <div className="font-data text-2xl sm:text-3xl font-bold text-[#FBBF24] mt-1.5 tabular-nums">
-                <CountUp value={Math.round(impactStats.totalScrapRecycledKg + 42800)} suffix=" kg" startFromZero />
-              </div>
-            </div>
-            <div className="rounded-2xl bg-[#0F1714]/65 border border-white/15 p-5 backdrop-blur-sm">
-              <p className="text-xs font-semibold uppercase tracking-wider text-white/75">CO₂ Saved</p>
-              <div className="font-data text-2xl sm:text-3xl font-bold text-white mt-1.5 tabular-nums">
-                <CountUp value={Math.round(impactStats.co2FootprintSavedKg + 68400)} suffix=" kg" startFromZero />
-              </div>
-            </div>
-            <div className="rounded-2xl bg-[#0F1714]/65 border border-white/15 p-5 backdrop-blur-sm">
-              <p className="text-xs font-semibold uppercase tracking-wider text-white/75">Households Served</p>
-              <div className="font-data text-2xl sm:text-3xl font-bold text-white mt-1.5 tabular-nums">
-                <CountUp value={14820 + impactStats.completedPickupsCount} suffix="+" startFromZero />
+          {/* Right Column: Warm Editorial Photograph */}
+          <div className="lg:col-span-6 flex flex-col justify-between gap-3">
+            <div className="relative flex-1 min-h-[280px] sm:min-h-[380px] lg:min-h-[440px] rounded-2xl overflow-hidden border border-[#E2E8E5] dark:border-[#263630] bg-[#EEF4F0] dark:bg-[#182420]">
+              {!heroImgFailed && !isLiteMode ? (
+                <img
+                  src={heroPickupImg}
+                  alt="Sorted newspapers, flattened cardboard boxes, and rinsed PET bottles packed neatly inside canvas totes in an apartment foyer"
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeroImgFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full p-8 flex flex-col justify-end bg-gradient-to-br from-[#EEF4F0] to-[#DCE8E0] dark:from-[#182420] dark:to-[#121D19]">
+                  <Scale className="w-10 h-10 text-[#1B4332] dark:text-[#40916C] mb-3" />
+                  <p className="font-display text-2xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
+                    Sorted, weighed &amp; settled at your door
+                  </p>
+                </div>
+              )}
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent"
+              />
+              <div className="absolute bottom-0 left-0 right-0 p-5 sm:p-6 flex items-end justify-between gap-4 text-white">
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-white/85">
+                    Doorstep Collection · Verified Digital Scale
+                  </p>
+                  <p className="font-display text-base sm:text-lg font-semibold leading-snug">
+                    Clean paper, plastics, metals &amp; e-waste picked up without haggling
+                  </p>
+                </div>
+                {!isLiteMode && (
+                  <button
+                    type="button"
+                    onClick={() => setIs3DOpen(true)}
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-white/25 text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  >
+                    <Box className="w-3.5 h-3.5 text-[#FBBF24]" />
+                    <span>3D Scale</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => document.getElementById('compare')?.scrollIntoView({ behavior: 'smooth' })}
-            className="pt-4 inline-flex flex-col items-center gap-1 text-xs text-white/70 hover:text-white transition-colors cursor-pointer"
-          >
-            <span>Explore live rates &amp; how it works</span>
-            <ChevronDown className="w-4 h-4" />
-          </button>
         </div>
       </section>
 
@@ -664,40 +374,40 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
       <StickyChapterNav
         chapters={[
           { id: 'overview', label: 'Overview' },
-          { id: 'compare', label: 'Estimate & Compare' },
+          { id: 'materials', label: 'What we collect' },
+          { id: 'compare', label: 'Cash estimator' },
           { id: 'how-it-works', label: 'How it works' },
           { id: 'faq', label: 'FAQ' },
         ]}
       />
 
-      {/* 2. SEAMLESS 2-TRACK INFINITE MARQUEE LIVE RATE TICKER */}
+      {/* 2. LIVE SCRAP RATE MARQUEE STRIP */}
       <section
         ref={marqueeRef}
         aria-label="Live scrap rates ticker"
         className="marquee-group w-full bg-white dark:bg-[#182420] border-b border-[#E2E8E5] dark:border-[#263630] py-3 overflow-hidden select-none"
       >
         <div
-          className={`flex w-max ${staticMode ? 'flex-wrap justify-center w-full gap-y-1 px-4' : 'animate-marquee-loop'}`}
-          style={!staticMode && !isMarqueeInView ? { animationPlayState: 'paused' } : undefined}
+          className={`flex w-max ${
+            staticMode ? 'flex-wrap justify-center w-full gap-y-1 px-4' : 'animate-marquee-loop'
+          }`}
+          style={{ animationPlayState: isMarqueeInView ? 'running' : 'paused' }}
         >
           {(staticMode ? [0] : [0, 1]).map((trackIdx) => (
-            <div
-              key={trackIdx}
-              className={`flex items-center ${staticMode ? 'flex-wrap justify-center gap-x-6 gap-y-1' : 'gap-10 pr-10 shrink-0'}`}
-            >
+            <div key={trackIdx} className="flex items-center gap-7 pr-7 shrink-0">
+              <span className="font-data text-xs font-semibold uppercase tracking-wider text-[#1B4332] dark:text-[#40916C] whitespace-nowrap">
+                {currentCity.name} Rates Today
+              </span>
               {marqueeRates.map((item) => (
                 <button
                   key={`${trackIdx}-${item.id}`}
                   type="button"
                   onClick={() => onNavigate('rates')}
-                  className="min-h-[44px] inline-flex items-center gap-2.5 text-xs sm:text-sm text-[#1E293B] dark:text-[#F1F5F3] hover:text-[#1B4332] dark:hover:text-[#40916C] transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+                  className="flex items-center gap-2 text-xs text-[#52635C] dark:text-[#94A39E] hover:text-[#1E293B] dark:hover:text-[#F1F5F3] transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  <span className="font-medium">{item.name}</span>
-                  <span className="font-data font-semibold text-[#D97706] dark:text-[#FBBF24]">
+                  <span>{item.name}</span>
+                  <span className="font-data font-bold text-[#D97706] dark:text-[#FBBF24] tabular-nums">
                     ₹{item.rate}/kg
-                  </span>
-                  <span className="text-[#E2E8E5] dark:text-[#263630] ml-2" aria-hidden="true">
-                    ·
                   </span>
                 </button>
               ))}
@@ -706,876 +416,546 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
         </div>
       </section>
 
-      {/* 3. SCROLL-LINKED PARALLAX STORY + FOLD COMPARISON */}
+      {/* 3. WHAT WE COLLECT — ASYMMETRIC PHOTOGRAPHY BENTO */}
       <section
-        id="compare"
-        ref={aboutRef}
-        className="scroll-mt-24 bg-[#F7FAF8] dark:bg-[#0F1714] py-20 sm:py-28 px-4 sm:px-6 lg:px-8 space-y-16"
+        id="materials"
+        className="scroll-mt-24 py-16 sm:py-24 px-4 sm:px-6 lg:px-8 bg-white dark:bg-[#182420]"
       >
-        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-          <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.3 }}
-            transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-            className="lg:col-span-6 space-y-6"
-          >
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
-              Built For Families
-            </p>
-            <h2
-              className="font-display font-bold text-[#1E293B] dark:text-[#F1F5F3] leading-tight"
-              style={{ fontSize: 'clamp(1.85rem, 3.4vw, 3rem)', textWrap: 'balance' }}
-            >
-              Clean, courteous pickup without the haggling.
-            </h2>
-            <motion.div
-              initial={{ scaleX: 0 }}
-              whileInView={{ scaleX: 1 }}
-              viewport={{ once: true, amount: 0.4 }}
-              transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-              className="h-0.5 w-20 bg-[#1B4332] dark:bg-[#40916C] origin-left"
-            />
-            <p className="text-base sm:text-lg text-[#52635C] dark:text-[#94A39E] leading-relaxed max-w-xl">
-              Traditional scrap pickups leave homeowners guessing weights, negotiating at the door, and dealing with messy sorting. ReScrap sends uniformed, verified staff with digital Bluetooth scales and instant UPI cash payouts.
-            </p>
-            <div className="pt-2 flex flex-wrap items-center gap-4 text-sm font-semibold">
-              <button
-                type="button"
-                onClick={() => onNavigate('home')}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] dark:bg-[#FBBF24] dark:hover:bg-[#F59E0B] dark:text-[#0F1714] inline-flex items-center gap-2 cursor-pointer transition-colors"
+        <div className="max-w-7xl mx-auto space-y-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="space-y-2 max-w-2xl">
+              <p className="text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
+                What We Collect
+              </p>
+              <h2
+                className="font-display font-bold tracking-tight text-[#1E293B] dark:text-[#F1F5F3]"
+                style={{ fontSize: 'clamp(1.8rem, 3.2vw, 2.75rem)', textWrap: 'balance' }}
               >
-                <span>Schedule in 3 steps</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('vision')}
-                className="min-h-[44px] px-3 text-[#1B4332] dark:text-[#40916C] hover:underline transition-colors cursor-pointer"
-              >
-                Estimate by photo
-              </button>
-            </div>
-          </motion.div>
-
-          <div className="lg:col-span-6 overflow-hidden rounded-2xl border border-[#E2E8E5] dark:border-[#263630] bg-white dark:bg-[#182420] shadow-sm aspect-16/10">
-            {isLiteMode ? (
-              <div className="w-full h-full p-8 bg-[#EEF4F0] dark:bg-[#14201C] flex flex-col justify-between">
-                <span className="font-data text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
-                  Lite mode · Zero-emission pickup
-                </span>
-                <div className="space-y-2">
-                  <p className="font-display text-2xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-                    Calibrated doorstep weighing in {currentCity.name}
-                  </p>
-                  <p className="text-sm text-[#52635C] dark:text-[#94A39E]">
-                    Photos are hidden in Lite mode to save mobile data while keeping rates and instant UPI booking fast.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <motion.div
-                style={staticMode ? undefined : { y: parallaxY, scale: parallaxScale }}
-                className="w-full h-full"
-              >
-                <img
-                  src={evPickupImg}
-                  alt="ReScrap electric pickup van arriving cleanly outside a residential apartment"
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              </motion.div>
-            )}
-          </div>
-        </div>
-
-        {/* Interactive Quick Household Cash Estimator */}
-        <UnfoldReveal className="max-w-5xl mx-auto">
-          <div className="rounded-2xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] p-6 sm:p-7 space-y-5">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
-                  Quick Payout Estimator · {currentCity.name}
-                </p>
-                <h3 className="font-display text-xl font-bold text-[#1E293B] dark:text-[#F1F5F3] mt-0.5">
-                  See how much your household pile pays today
-                </h3>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {(['raddi', 'kitchen', 'ewaste'] as const).map((key) => {
-                  const preset = BUNDLE_PRESETS[key];
-                  const active = selectedBundleId === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setSelectedBundleId(key)}
-                      className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#1B4332] dark:bg-[#40916C] text-white dark:text-[#0F1714] border-[#1B4332] dark:border-[#40916C]'
-                          : 'bg-[#F7FAF8] dark:bg-[#0F1714] text-[#52635C] dark:text-[#94A39E] border-[#E2E8E5] dark:border-[#263630] hover:border-[#1B4332]'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
+                Sorted household recyclables weighed cleanly at your door.
+              </h2>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center pt-1">
-              <div className="md:col-span-7 space-y-3">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-[#52635C] dark:text-[#94A39E]">{activeBundle.desc}</span>
-                  <span className="font-data font-bold text-[#1E293B] dark:text-[#F1F5F3] tabular-nums">
-                    {bundleWeightKg} kg
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={5}
-                  max={60}
-                  step={1}
-                  value={bundleWeightKg}
-                  aria-label="Estimated bundle weight in kilograms"
-                  onChange={(e) => setBundleWeightKg(Number(e.target.value))}
-                  style={{
-                    background: `linear-gradient(to right, var(--brand-primary) 0%, var(--brand-primary) ${
-                      ((bundleWeightKg - 5) / 55) * 100
-                    }%, var(--border-subtle) ${((bundleWeightKg - 5) / 55) * 100}%, var(--border-subtle) 100%)`,
-                  }}
-                  className="rescrap-slider"
-                />
-                <div className="flex justify-between font-data text-[11px] text-[#52635C] dark:text-[#94A39E]">
-                  <span>5 kg Light</span>
-                  <span>30 kg Standard</span>
-                  <span>60 kg Spring Cleanout</span>
-                </div>
-              </div>
-
-              <div className="md:col-span-5 flex items-center justify-between gap-4 p-4 rounded-xl bg-[#F7FAF8] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630]">
-                <div>
-                  <span className="text-xs text-[#52635C] dark:text-[#94A39E] block">
-                    Estimated UPI Cash
-                  </span>
-                  <span className="font-display text-2xl sm:text-3xl font-bold text-[#D97706] dark:text-[#FBBF24] tabular-nums">
-                    ₹{estimatedBundleCash.toLocaleString('en-IN')}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onQuickBookBundle) {
-                      onQuickBookBundle(activeBundle.items(bundleWeightKg));
-                    } else {
-                      onNavigate('home');
-                    }
-                  }}
-                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] dark:bg-[#FBBF24] dark:hover:bg-[#F59E0B] dark:text-[#0F1714] font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-                >
-                  <span>Book Bundle</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </UnfoldReveal>
-
-        <UnfoldReveal className="max-w-5xl mx-auto">
-          <FoldCompareSlider
-            leftLabel="Traditional Pickup"
-            leftTitle="Manual scales & guesswork"
-            leftPoints={[
-              'Unverified spring scales',
-              'Subjective moisture deductions',
-              'Waiting for loose cash change',
-              'No receipt or tax trail',
-            ]}
-            rightLabel="ReScrap Standard"
-            rightTitle="Digital accuracy & instant cash"
-            rightPoints={[
-              'BIS-calibrated Bluetooth scale',
-              'Zero hidden moisture cuts',
-              'Instant GPay / PhonePe / Paytm UPI',
-              'Itemized digital memo & Eco-Points',
-            ]}
-          />
-        </UnfoldReveal>
-      </section>
-
-      {/* 4. STICKY SLOT-MACHINE DRUM IMPACT COUNTER */}
-      <section
-        ref={drumRef}
-        aria-label="Verified impact numbers"
-        className={`relative ${
-          staticMode ? 'h-auto py-16' : 'h-[180vh]'
-        } bg-[#1B4332] dark:bg-[#182420] text-white border-y border-[#E2E8E5]/20 dark:border-[#263630]`}
-      >
-        <div
-          className={`${
-            staticMode
-              ? 'py-6 space-y-10'
-              : 'sticky top-0 h-screen flex flex-col justify-between py-20 sm:py-24'
-          } px-4 sm:px-8 max-w-6xl mx-auto`}
-        >
-          <div className="text-center space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#FBBF24]">
-              Transparent Proof
-            </p>
-            <h2
-              className="font-display font-bold tracking-tight"
-              style={{ fontSize: 'clamp(1.85rem, 3.6vw, 3.25rem)' }}
-            >
-              Every kilo accounted for.
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-8 my-auto">
-            <div className="md:col-span-3 flex flex-col items-center md:items-start">
-              <span className="text-xs uppercase tracking-widest text-white/80 mb-2">Metric</span>
-              <div className="h-9 overflow-hidden">
-                <motion.div
-                  animate={{ y: -drumIndex * 36 }}
-                  transition={{ duration: staticMode ? 0.15 : 0.45, ease: [0.16, 1, 0.3, 1] }}
-                >
-                  {drumMetrics.map((m) => (
-                    <div key={m.step} className="h-9 flex items-center font-data text-lg text-[#FBBF24]">
-                      01 · {m.step}
-                    </div>
-                  ))}
-                </motion.div>
-              </div>
-            </div>
-
-            <div className="md:col-span-6 flex justify-center">
-              <div className="w-full max-w-md h-36 sm:h-44 rounded-full bg-[#143326] dark:bg-[#0F1714] border border-white/15 overflow-hidden px-6">
-                <motion.div
-                  animate={{
-                    y: -drumIndex * (isSmUp ? 176 : 144),
-                  }}
-                  transition={{ duration: staticMode ? 0.15 : 0.5, ease: [0.16, 1, 0.3, 1] }}
-                  className="flex flex-col"
-                >
-                  {drumMetrics.map((m, i) => (
-                    <div
-                      key={m.step}
-                      className={`h-36 sm:h-44 flex items-center justify-center font-display font-bold text-3xl sm:text-5xl tracking-tight tabular-nums ${
-                        i === 1 ? 'text-[#FBBF24]' : 'text-white'
-                      }`}
-                    >
-                      {m.value}
-                    </div>
-                  ))}
-                </motion.div>
-              </div>
-            </div>
-
-            <div className="md:col-span-3 flex flex-col items-center md:items-end text-center md:text-right">
-              <div className="h-16 overflow-hidden">
-                <motion.div
-                  animate={{ y: -drumIndex * 64 }}
-                  transition={{ duration: staticMode ? 0.15 : 0.45, ease: [0.16, 1, 0.3, 1] }}
-                >
-                  {drumMetrics.map((m) => (
-                    <div
-                      key={m.step}
-                      className="h-16 flex items-center justify-center md:justify-end text-lg sm:text-xl font-medium text-white/95"
-                    >
-                      {m.label}
-                    </div>
-                  ))}
-                </motion.div>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-center gap-1">
-            {drumMetrics.map((m, idx) => (
-              <button
-                key={m.step}
-                type="button"
-                aria-label={`View benchmark ${m.label}`}
-                onClick={() => setDrumIndex(idx)}
-                className="min-h-[44px] min-w-[36px] flex items-center justify-center cursor-pointer"
-              >
-                <span
-                  className={`h-2 w-7 rounded-full transition-transform duration-200 origin-center ${
-                    drumIndex === idx
-                      ? 'scale-x-100 bg-[#FBBF24]'
-                      : 'scale-x-[0.3] bg-white/35 hover:bg-white/65'
-                  }`}
-                />
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* 5. STICKY ROTATING ORBITAL DIAL + 4-STEP SCROLL STORY (Book -> Pickup -> Weigh -> Get paid) */}
-      <section
-        id="how-it-works"
-        ref={orbitalRef}
-        className={`scroll-mt-20 relative ${
-          staticMode ? 'lg:h-auto lg:py-20' : 'lg:h-[175vh] lg:py-0'
-        } bg-[#0F1714] text-white py-20 px-4 sm:px-6 lg:px-8`}
-      >
-        <div
-          className={`max-w-7xl mx-auto ${
-            staticMode ? '' : 'lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)]'
-          } flex flex-col justify-center`}
-        >
-          <div className="text-center mb-10 lg:mb-0 lg:absolute lg:top-6 lg:left-0 lg:right-0">
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#FBBF24] mb-1">
-              How It Works · Book · Pickup · Weigh · Get Paid
-            </p>
-            <h2
-              className="font-display font-bold tracking-tight"
-              style={{ fontSize: 'clamp(1.75rem, 3.2vw, 2.75rem)' }}
-            >
-              Four steps from clutter to cash
-            </h2>
-            <p className="text-sm sm:text-base text-[#94A39E] mt-2">
-              Each step lights up as you scroll down the page.
-            </p>
-          </div>
-
-          {/* Desktop Orbital Ring + 4 Corner Cards (Zero Overlap on 1024px+) */}
-          <div className="hidden lg:flex relative h-[560px] max-w-6xl w-full mx-auto items-center justify-center mt-16">
-            <div className="lg:col-span-5">
-              <motion.svg
-                width="270"
-                height="270"
-                viewBox="0 0 320 320"
-                style={staticMode ? undefined : { rotate: dialRotate }}
-                className="select-none"
-                aria-hidden="true"
-              >
-                <circle
-                  cx="160"
-                  cy="160"
-                  r="136"
-                  fill="none"
-                  stroke="rgba(64,145,108,0.45)"
-                  strokeWidth="1.5"
-                />
-                <circle
-                  cx="160"
-                  cy="160"
-                  r="106"
-                  fill="none"
-                  stroke="rgba(251,191,36,0.45)"
-                  strokeWidth="1"
-                  strokeDasharray="6 6"
-                />
-                <circle
-                  cx="160"
-                  cy="160"
-                  r="72"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.16)"
-                  strokeWidth="1"
-                />
-                <line x1="160" y1="24" x2="160" y2="54" stroke="#FBBF24" strokeWidth="2.5" />
-                <line x1="296" y1="160" x2="266" y2="160" stroke="#40916C" strokeWidth="2" />
-                <line x1="160" y1="296" x2="160" y2="266" stroke="#40916C" strokeWidth="2" />
-                <line x1="24" y1="160" x2="54" y2="160" stroke="#40916C" strokeWidth="2" />
-              </motion.svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-                <span className="font-data text-xs text-[#FBBF24]">
-                  {workflowSteps[activeBasket].shortTitle.toUpperCase()}
-                </span>
-                <span className="font-display text-3xl font-bold tabular-nums">
-                  {workflowSteps[activeBasket].num}
-                </span>
-              </div>
-            </div>
-
-            {workflowSteps.map((step, idx) => {
-              const positions = [
-                'top-2 left-0',
-                'top-2 right-0',
-                'bottom-2 left-0',
-                'bottom-2 right-0',
-              ];
-              const isCurrent = activeBasket === idx;
-              return (
-                <motion.div
-                  key={step.num}
-                  onClick={() => setActiveBasket(idx)}
-                  animate={
-                    staticMode
-                      ? { opacity: isCurrent ? 1 : 0.72 }
-                      : {
-                          opacity: isCurrent ? 1 : 0.45,
-                          scale: isCurrent ? 1.02 : 0.98,
-                        }
-                  }
-                  transition={{ duration: staticMode ? 0.15 : 0.35, ease: [0.16, 1, 0.3, 1] }}
-                  className={`absolute ${positions[idx]} w-72 xl:w-80 p-5 rounded-2xl bg-[#182420] border cursor-pointer ${
-                    isCurrent ? 'border-[#40916C] shadow-lg shadow-[#40916C]/15' : 'border-[#263630]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-data text-xs text-[#FBBF24]">
-                      {step.num} · {step.shortTitle}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        step.action();
-                      }}
-                      className="min-h-[44px] px-2 text-xs font-medium text-[#40916C] hover:text-[#FBBF24] inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>{step.cta}</span>
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <h3 className="font-display text-base xl:text-lg font-bold text-[#F1F5F3] mb-1">
-                    {step.title}
-                  </h3>
-                  <p className="text-xs xl:text-sm text-[#94A39E] leading-relaxed">{step.desc}</p>
-                </motion.div>
-              );
-            })}
-          </div>
-
-          {/* Mobile Scroll-Revealed Stacked Steps */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 lg:hidden">
-            {workflowSteps.map((step, idx) => (
-              <motion.div
-                key={step.num}
-                initial={staticMode ? { opacity: 0 } : { opacity: 0, y: 14 }}
-                whileInView={staticMode ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ duration: staticMode ? 0.15 : 0.4, delay: staticMode ? 0 : idx * 0.06 }}
-                className="p-5 rounded-2xl bg-[#182420] border border-[#263630] space-y-2"
-              >
-                <span className="font-data text-xs text-[#FBBF24]">
-                  {step.num} · {step.shortTitle}
-                </span>
-                <h3 className="font-display text-lg font-bold text-[#F1F5F3]">{step.title}</h3>
-                <p className="text-sm text-[#94A39E] leading-relaxed">{step.desc}</p>
-                <button
-                  type="button"
-                  onClick={step.action}
-                  className="min-h-[44px] pt-1 text-xs font-semibold text-[#FBBF24] inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <span>{step.cta}</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
-              </motion.div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* 8. SPOTLIGHT & EXPANDING CORNER-BRACKET ACTION CARDS */}
-      <section className="bg-[#0F1714] text-white py-24 px-4 sm:px-6 lg:px-8 border-t border-[#263630]">
-        <div className="max-w-7xl mx-auto">
-          <div className="text-center max-w-2xl mx-auto mb-16 space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#FBBF24]">
-              Every Feature Included
-            </p>
-            <h2
-              className="font-display font-bold"
-              style={{ fontSize: 'clamp(1.85rem, 3.4vw, 3rem)' }}
-            >
-              Built to feel effortless.
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {capabilityCards.map((card) => {
-              const hovered = !staticMode && hoveredFeatureId === card.id;
-              return (
-                <motion.div
-                  key={card.id}
-                  onMouseEnter={() => !staticMode && setHoveredFeatureId(card.id)}
-                  onMouseLeave={() => setHoveredFeatureId(null)}
-                  onMouseMove={(e) => {
-                    if (!staticMode) handleCardMouseMove(e);
-                  }}
-                  whileHover={staticMode ? undefined : { y: -8 }}
-                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                  onClick={card.onClick}
-                  className="relative rounded-2xl bg-[#182420] border border-[#263630] p-7 overflow-hidden cursor-pointer flex flex-col justify-between min-h-[225px]"
-                >
-                  {!staticMode && (
-                    <>
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 transition-opacity duration-300"
-                        style={{
-                          opacity: hovered ? 1 : 0,
-                          background:
-                            'radial-gradient(420px circle at var(--mouse-x, 50%) var(--mouse-y, 50%), rgba(64,145,108,0.18), transparent 45%)',
-                        }}
-                      />
-
-                      <motion.div
-                        aria-hidden="true"
-                        animate={hovered ? { opacity: 1, scale: 1 } : { opacity: 0.22, scale: 0.85 }}
-                        transition={{ duration: 0.25 }}
-                        className="absolute top-3 left-3 w-6 h-6 border-l-2 border-t-2 border-[#40916C] rounded-tl-md origin-top-left pointer-events-none"
-                      />
-                      <motion.div
-                        aria-hidden="true"
-                        animate={hovered ? { opacity: 1, scale: 1 } : { opacity: 0.22, scale: 0.85 }}
-                        transition={{ duration: 0.25 }}
-                        className="absolute bottom-3 right-3 w-6 h-6 border-r-2 border-b-2 border-[#FBBF24] rounded-br-md origin-bottom-right pointer-events-none"
-                      />
-                    </>
-                  )}
-
-                  <div className="relative z-10 space-y-3">
-                    <div
-                      className={`h-1 w-16 origin-left rounded-full transition-transform duration-300 ${
-                        hovered ? 'scale-x-100 bg-[#FBBF24]' : 'scale-x-[0.625] bg-white/25'
-                      }`}
-                    />
-                    <h3 className="font-display text-xl font-bold text-[#F1F5F3]">{card.title}</h3>
-                    <p className="text-sm text-[#94A39E] leading-relaxed">{card.desc}</p>
-                  </div>
-
-                  <div className="relative z-10 pt-5 flex items-center gap-1.5 text-sm font-semibold text-[#FBBF24]">
-                    <span>{card.cta}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </div>
-                </motion.div>
-              );
-            })}
-          </div>
-
-          <div className="mt-10 text-center">
             <button
               type="button"
-              onClick={() => onNavigate('tools')}
-              className="min-h-[44px] px-6 py-3 rounded-xl bg-[#182420] hover:bg-[#20302A] border border-[#263630] text-[#F1F5F3] text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+              onClick={() => onNavigate('rates')}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#F7FAF8] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630] hover:border-[#1B4332] dark:hover:border-[#40916C] text-sm font-semibold text-[#1E293B] dark:text-[#F1F5F3] inline-flex items-center gap-2 self-start md:self-auto whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
-              <span>Open More Tools (AI Scanner, Voice Helper, Drop-Boxes &amp; Alerts)</span>
-              <ArrowRight className="w-4 h-4 text-[#FBBF24]" />
+              <span>View all {SCRAP_ITEMS.length} material rates</span>
+              <ArrowRight className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
+            </button>
+          </div>
+
+          {/* 4-Photo Editorial Bento Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {COLLECTED_CATEGORIES.map((card) => (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => onNavigate(card.action)}
+                className={`${card.span} group relative rounded-2xl overflow-hidden border border-[#E2E8E5] dark:border-[#263630] bg-[#EEF4F0] dark:bg-[#0F1714] aspect-4/3 lg:aspect-auto lg:h-[340px] text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#1B4332]`}
+              >
+                <img
+                  src={card.image}
+                  alt={card.alt}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent"
+                />
+                <div className="absolute bottom-0 left-0 right-0 p-6 flex items-end justify-between gap-4 text-white">
+                  <div className="space-y-1.5 max-w-lg">
+                    <div className="font-data text-xs font-semibold text-[#FBBF24]">
+                      {card.rateHint}
+                    </div>
+                    <h3 className="font-display text-xl sm:text-2xl font-bold leading-snug">
+                      {card.title}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-white/85 leading-relaxed">
+                      {card.subtitle}
+                    </p>
+                  </div>
+                  <span className="w-10 h-10 rounded-xl bg-white/15 group-hover:bg-[#F59E0B] group-hover:text-[#111827] border border-white/25 flex items-center justify-center shrink-0 transition-colors">
+                    <ArrowUpRight className="w-4 h-4" />
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {/* Clean Secondary Categories Strip (Zero Pill Spam) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <button
+              type="button"
+              onClick={() => onNavigate('rates')}
+              className="p-6 rounded-2xl bg-[#F7FAF8] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630] hover:border-[#1B4332] dark:hover:border-[#40916C] flex items-center justify-between gap-4 text-left transition-colors cursor-pointer"
+            >
+              <div className="flex items-start gap-4">
+                <div className="w-11 h-11 rounded-xl bg-[#EEF4F0] dark:bg-[#182420] text-[#1B4332] dark:text-[#40916C] flex items-center justify-center shrink-0">
+                  <Cpu className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="font-display text-lg font-bold text-[#1E293B] dark:text-[#F1F5F3]">
+                    E-Waste &amp; Old Appliances
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E]">
+                    Laptops, monitors, tangled chargers, microwaves &amp; CPCB-compliant recycling.
+                  </p>
+                </div>
+              </div>
+              <ArrowUpRight className="w-5 h-5 text-[#52635C] dark:text-[#94A39E] shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('society')}
+              className="p-6 rounded-2xl bg-[#F7FAF8] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630] hover:border-[#1B4332] dark:hover:border-[#40916C] flex items-center justify-between gap-4 text-left transition-colors cursor-pointer"
+            >
+              <div className="flex items-start gap-4">
+                <div className="w-11 h-11 rounded-xl bg-[#EEF4F0] dark:bg-[#182420] text-[#1B4332] dark:text-[#40916C] flex items-center justify-center shrink-0">
+                  <Truck className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="font-display text-lg font-bold text-[#1E293B] dark:text-[#F1F5F3]">
+                    Apartment &amp; Society Drives
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E]">
+                    Coordinated weekend collection vans with shared ESG reports for RWA committees.
+                  </p>
+                </div>
+              </div>
+              <ArrowUpRight className="w-5 h-5 text-[#52635C] dark:text-[#94A39E] shrink-0" />
             </button>
           </div>
         </div>
       </section>
 
-      {/* 9. INTERACTIVE 3D CYLINDRICAL CAROUSEL (Simplified fast cards in Lite mode) */}
-      <section className="bg-[#F7FAF8] dark:bg-[#0F1714] text-[#1E293B] dark:text-[#F1F5F3] py-24 overflow-hidden select-none">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-3 mb-10">
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
-            Smart Weighing &amp; Upcycled Goods
-          </p>
-          <h2
-            className="font-display font-bold"
-            style={{ fontSize: 'clamp(1.85rem, 3.4vw, 3rem)' }}
-          >
-            Designed for circular homes.
-          </h2>
-          <p className="text-sm text-[#52635C] dark:text-[#94A39E]">
-            {isLiteMode
-              ? 'Tap any card below to explore smart weighing and eco-friendly goods.'
-              : 'Drag horizontally, swipe, or use arrow keys to spin. Click the front card to open it.'}
-          </p>
-        </div>
-
-        {isLiteMode ? (
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {CYLINDER_SHOWCASE.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onNavigate(item.action)}
-                className="min-h-[112px] p-5 rounded-2xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] hover:border-[#1B4332] dark:hover:border-[#40916C] text-left flex flex-col justify-between gap-2 transition-colors cursor-pointer"
-              >
+      {/* 4. QUICK CASH ESTIMATOR & SIDE-BY-SIDE STANDARD COMPARISON */}
+      <section
+        id="compare"
+        className="scroll-mt-24 py-16 sm:py-24 px-4 sm:px-6 lg:px-8 bg-[#F7FAF8] dark:bg-[#0F1714] border-y border-[#E2E8E5] dark:border-[#263630]"
+      >
+        <div className="max-w-6xl mx-auto space-y-10">
+          <UnfoldReveal>
+            <div className="rounded-2xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] p-6 sm:p-8 space-y-6">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                  <h3 className="font-display font-bold text-base text-[#1E293B] dark:text-[#F1F5F3]">
-                    {item.title}
-                  </h3>
-                  <p className="text-sm text-[#52635C] dark:text-[#94A39E] mt-1">{item.subtitle}</p>
+                  <p className="text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
+                    Quick Payout Estimator · {currentCity.name}
+                  </p>
+                  <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1E293B] dark:text-[#F1F5F3] mt-1">
+                    See what your scrap bundle pays today
+                  </h2>
                 </div>
-                <span className="text-xs font-semibold text-[#1B4332] dark:text-[#40916C] inline-flex items-center gap-1">
-                  Open <ArrowRight className="w-3.5 h-3.5" />
-                </span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <>
-            <div
-              role="region"
-              aria-roledescription="carousel"
-              aria-label="Smart weighing and upcycled goods showcase"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowLeft') {
-                  e.preventDefault();
-                  rotateCylinderByStep(1);
-                } else if (e.key === 'ArrowRight') {
-                  e.preventDefault();
-                  rotateCylinderByStep(-1);
-                }
-              }}
-              style={{ perspective: '2000px' }}
-              onMouseEnter={() => setIsCylHovering(true)}
-              onMouseLeave={() => setIsCylHovering(false)}
-              onDragStart={(e) => e.preventDefault()}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                snapTargetRef.current = null;
-                isDraggingCylRef.current = true;
-                setIsCylDragging(true);
-                dragStartX.current = e.clientX;
-                dragStartAngle.current = currentAngleRef.current;
-                dragDistanceRef.current = 0;
-                velocityRef.current = 0;
-                pointerSamplesRef.current = [{ x: e.clientX, t: performance.now() }];
-              }}
-              className={`relative w-full h-[350px] sm:h-[410px] flex items-center justify-center touch-pan-y select-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1B4332] dark:focus-visible:outline-[#40916C] ${
-                isCylDragging ? 'cursor-grabbing' : 'cursor-grab'
-              }`}
-            >
-              <div
-                style={{
-                  transformStyle: 'preserve-3d',
-                  transform: `rotateY(${cylAngle}deg)`,
-                  transition: 'none',
-                }}
-                className="relative w-full h-full"
-              >
-                {CYLINDER_SHOWCASE.map((item, idx) => {
-                  const stepDeg = 360 / CYLINDER_SHOWCASE.length;
-                  const itemDeg = idx * stepDeg;
-                  const normalized = Math.abs((((cylAngle + itemDeg + 180) % 360) + 360) % 360 - 180);
-                  const isFront = normalized < 32;
-                  const isNear = normalized < 75;
 
-                  return (
-                    <div
-                      key={item.id}
-                      onClick={() => {
-                        if (dragDistanceRef.current > 8) return;
-                        if (isFront) {
-                          onNavigate(item.action);
-                        } else {
-                          velocityRef.current = 0;
-                          const turns = Math.round((currentAngleRef.current + itemDeg) / 360);
-                          snapTargetRef.current = turns * 360 - itemDeg;
-                        }
-                      }}
-                      style={{
-                        transform: `translate(-50%, -50%) rotateY(${itemDeg}deg) translateZ(${cylRadius}px) scale(${
-                          isFront ? 1.12 : isNear ? 0.98 : 0.84
-                        })`,
-                        backfaceVisibility: 'hidden',
-                        opacity: isNear ? 1 : 0.45,
-                        zIndex: isFront ? 20 : isNear ? 10 : 1,
-                        transition: isCylDragging
-                          ? 'none'
-                          : 'opacity 0.3s ease, box-shadow 0.3s ease, transform 0.35s ease',
-                      }}
-                      className="absolute left-1/2 top-1/2 w-48 sm:w-60 h-68 sm:h-76 rounded-2xl overflow-hidden bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] shadow-xl cursor-pointer"
-                    >
-                      <img
-                        src={item.image}
-                        alt={item.title}
-                        loading="lazy"
-                        draggable={false}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover pointer-events-none"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#0F1714]/90 via-[#0F1714]/30 to-transparent" />
-                      <div className="absolute bottom-0 left-0 right-0 p-4 text-white">
-                        <h3 className="font-display font-bold text-base leading-snug">{item.title}</h3>
-                        <p className="text-xs text-white/80 mt-1">{item.subtitle}</p>
-                      </div>
-                      {isFront && !staticMode && (
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-0 pointer-events-none opacity-25 animate-shine-sweep"
-                          style={{
-                            background:
-                              'linear-gradient(120deg, transparent 30%, rgba(255,255,255,0.65) 50%, transparent 70%)',
-                          }}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Accessible Cylinder Navigation Controls */}
-            <div className="max-w-md mx-auto mt-6 px-4 flex items-center justify-center gap-3">
-              <button
-                type="button"
-                aria-label="Rotate showcase left"
-                onClick={() => rotateCylinderByStep(1)}
-                className="min-h-[44px] min-w-[44px] rounded-xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] hover:border-[#1B4332] dark:hover:border-[#40916C] text-[#1E293B] dark:text-[#F1F5F3] flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-
-              <div className="flex items-center gap-1">
-                {CYLINDER_SHOWCASE.map((item, idx) => {
-                  const stepDeg = 360 / CYLINDER_SHOWCASE.length;
-                  const itemDeg = idx * stepDeg;
-                  const normalized = Math.abs((((cylAngle + itemDeg + 180) % 360) + 360) % 360 - 180);
-                  const active = normalized < 32;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      aria-label={`Focus ${item.title}`}
-                      onClick={() => {
-                        velocityRef.current = 0;
-                        const turns = Math.round((currentAngleRef.current + itemDeg) / 360);
-                        snapTargetRef.current = turns * 360 - itemDeg;
-                      }}
-                      className="min-h-[44px] min-w-[28px] flex items-center justify-center cursor-pointer"
-                    >
-                      <span
-                        className={`h-2 w-7 rounded-full transition-transform duration-200 origin-center ${
-                          active
-                            ? 'scale-x-100 bg-[#1B4332] dark:bg-[#40916C]'
-                            : 'scale-x-[0.3] bg-[#C7D5CE] dark:bg-[#263630]'
-                        }`}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                aria-label="Rotate showcase right"
-                onClick={() => rotateCylinderByStep(-1)}
-                className="min-h-[44px] min-w-[44px] rounded-xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] hover:border-[#1B4332] dark:hover:border-[#40916C] text-[#1E293B] dark:text-[#F1F5F3] flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </>
-        )}
-      </section>
-
-      {/* 10. 3D FANNED PORTRAIT STACK + ANIMATED QUOTE SWITCHER */}
-      <section className="bg-white dark:bg-[#182420] border-t border-[#E2E8E5] dark:border-[#263630] py-24 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-14 space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
-              Household Stories
-            </p>
-            <h2
-              className="font-display font-bold text-[#1E293B] dark:text-[#F1F5F3]"
-              style={{ fontSize: 'clamp(1.85rem, 3.2vw, 2.75rem)' }}
-            >
-              Trusted by everyday families &amp; apartments
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-            <div className="lg:col-span-5 flex justify-center">
-              {isLiteMode ? (
-                <div className="w-full max-w-sm rounded-2xl bg-[#EEF4F0] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630] p-6 space-y-3">
-                  <span className="font-data text-xs font-semibold uppercase tracking-wider text-[#1B4332] dark:text-[#40916C]">
-                    Story {activeTestimonial + 1} of {RESIDENT_TESTIMONIALS.length}
-                  </span>
-                  <div className="font-display text-2xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-                    {currentStory.name}
-                  </div>
-                  <p className="text-sm text-[#52635C] dark:text-[#94A39E]">{currentStory.role}</p>
-                </div>
-              ) : (
-                <div className="relative w-64 h-72 sm:w-80 sm:h-88" style={{ perspective: '1200px' }}>
-                  {RESIDENT_TESTIMONIALS.map((t, idx) => {
-                    const isCurrent = idx === activeTestimonial;
-                    const offset =
-                      (idx - activeTestimonial + RESIDENT_TESTIMONIALS.length) %
-                      RESIDENT_TESTIMONIALS.length;
+                <div className="flex items-center gap-1 p-1 rounded-xl bg-[#EEF4F0] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630] self-start md:self-auto">
+                  {(['raddi', 'kitchen', 'ewaste'] as const).map((key) => {
+                    const preset = BUNDLE_PRESETS[key];
+                    const active = selectedBundleId === key;
                     return (
-                      <motion.div
-                        key={t.id}
-                        animate={
-                          staticMode
-                            ? {
-                                opacity: isCurrent ? 1 : 0,
-                                zIndex: isCurrent ? 10 : 0,
-                              }
-                            : {
-                                scale: isCurrent ? 1 : 0.88 - offset * 0.04,
-                                opacity: isCurrent ? 1 : Math.max(0.35, 0.75 - offset * 0.16),
-                                x: isCurrent ? 0 : -offset * 18,
-                                y: isCurrent ? 0 : offset * 10,
-                                rotateY: isCurrent ? 0 : -12,
-                                zIndex: RESIDENT_TESTIMONIALS.length - offset,
-                              }
-                        }
-                        transition={{ duration: staticMode ? 0.15 : 0.55, ease: [0.16, 1, 0.3, 1] }}
-                        className="absolute inset-0 rounded-2xl overflow-hidden border border-[#E2E8E5] dark:border-[#263630] bg-[#EEF4F0] dark:bg-[#0F1714] shadow-lg"
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setSelectedBundleId(key)}
+                        className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                          active
+                            ? 'bg-white dark:bg-[#182420] text-[#1B4332] dark:text-[#40916C] shadow-xs'
+                            : 'text-[#52635C] dark:text-[#94A39E] hover:text-[#1E293B] dark:hover:text-[#F1F5F3]'
+                        }`}
                       >
-                        <img
-                          src={t.image}
-                          alt={t.name}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      </motion.div>
+                        {preset.label}
+                      </button>
                     );
                   })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center pt-1">
+                <div className="md:col-span-7 space-y-3">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-[#52635C] dark:text-[#94A39E]">{activeBundle.desc}</span>
+                    <span className="font-data font-bold text-[#1E293B] dark:text-[#F1F5F3] tabular-nums">
+                      {bundleWeightKg} kg
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={60}
+                    step={1}
+                    value={bundleWeightKg}
+                    aria-label="Estimated bundle weight in kilograms"
+                    onChange={(e) => setBundleWeightKg(Number(e.target.value))}
+                    style={{
+                      background: `linear-gradient(to right, var(--brand-primary) 0%, var(--brand-primary) ${
+                        ((bundleWeightKg - 5) / 55) * 100
+                      }%, var(--border-subtle) ${((bundleWeightKg - 5) / 55) * 100}%, var(--border-subtle) 100%)`,
+                    }}
+                    className="rescrap-slider"
+                  />
+                  <div className="flex justify-between font-data text-[11px] text-[#52635C] dark:text-[#94A39E]">
+                    <span>5 kg Light</span>
+                    <span>30 kg Standard</span>
+                    <span>60 kg Spring Cleanout</span>
+                  </div>
+                </div>
+
+                <div className="md:col-span-5 flex items-center justify-between gap-4 p-5 rounded-xl bg-[#F7FAF8] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630]">
+                  <div>
+                    <span className="text-xs text-[#52635C] dark:text-[#94A39E] block">
+                      Estimated UPI Cash
+                    </span>
+                    <span className="font-display text-3xl font-bold text-[#D97706] dark:text-[#FBBF24] tabular-nums">
+                      ₹{estimatedBundleCash.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onQuickBookBundle) {
+                        onQuickBookBundle(activeBundle.items(bundleWeightKg));
+                      } else {
+                        onNavigate('home');
+                      }
+                    }}
+                    className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#111827] dark:bg-[#FBBF24] dark:hover:bg-[#F59E0B] dark:text-[#0F1714] font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  >
+                    <span>Book Bundle</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </UnfoldReveal>
+
+          <UnfoldReveal>
+            <FoldCompareSlider
+              leftLabel="Roadside Pickup"
+              leftTitle="Manual scales & guesswork"
+              leftPoints={[
+                'Unverified handheld spring balances',
+                'Arbitrary bag or moisture cuts',
+                'Haggling over rates at the door',
+                'No digital receipt or weight log',
+              ]}
+              rightLabel="ReScrap Standard"
+              rightTitle="Digital accuracy & instant cash"
+              rightPoints={[
+                'BIS-calibrated Bluetooth platform scale',
+                'Zero hidden moisture or carton cuts',
+                'Instant GPay / PhonePe / Paytm payout',
+                'Itemized receipt & Eco-Points credit',
+              ]}
+            />
+          </UnfoldReveal>
+        </div>
+      </section>
+
+      {/* 5. HOW IT WORKS — 4 EDITORIAL STEPS + ELECTRIC FLEET PHOTO */}
+      <section
+        id="how-it-works"
+        className="scroll-mt-24 py-16 sm:py-24 px-4 sm:px-6 lg:px-8 bg-white dark:bg-[#182420]"
+      >
+        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+          {/* Left: Clean Editorial Numbered Steps */}
+          <div className="lg:col-span-5 space-y-6">
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
+                How It Works
+              </p>
+              <h2
+                className="font-display font-bold tracking-tight text-[#1E293B] dark:text-[#F1F5F3]"
+                style={{ fontSize: 'clamp(1.8rem, 3.2vw, 2.75rem)', textWrap: 'balance' }}
+              >
+                Four clean steps from clutter to cash.
+              </h2>
+            </div>
+
+            <div className="divide-y divide-[#E2E8E5] dark:divide-[#263630]">
+              {workflowSteps.map((step) => (
+                <div key={step.num} className="py-5 first:pt-2 last:pb-0 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-data text-xs font-semibold text-[#1B4332] dark:text-[#40916C]">
+                      {step.num}. {step.title}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={step.action}
+                      className="text-xs font-semibold text-[#1B4332] dark:text-[#40916C] hover:underline inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <span>{step.cta}</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <p className="text-sm text-[#52635C] dark:text-[#94A39E] leading-relaxed">
+                    {step.desc}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Right: Documentary EV Pickup Scene + Concrete Benchmarks */}
+          <div className="lg:col-span-7 space-y-5">
+            <div className="relative aspect-16/10 rounded-2xl overflow-hidden border border-[#E2E8E5] dark:border-[#263630] bg-[#EEF4F0] dark:bg-[#0F1714]">
+              {!vanImgFailed && !isLiteMode ? (
+                <img
+                  src={collectionVanImg}
+                  alt="Electric three-wheeler recycling collection van parked neatly outside an apartment gate in morning daylight"
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  onError={() => setVanImgFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full p-8 flex flex-col justify-end bg-[#EEF4F0] dark:bg-[#0F1714]">
+                  <Truck className="w-8 h-8 text-[#1B4332] dark:text-[#40916C] mb-2" />
+                  <p className="font-display text-xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
+                    Scheduled electric collection vans
+                  </p>
                 </div>
               )}
             </div>
 
-            <div className="lg:col-span-7 space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="p-4 rounded-xl bg-[#F7FAF8] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630]">
+                <div className="font-data text-lg font-bold text-[#1E293B] dark:text-[#F1F5F3] tabular-nums">
+                  ±0.005 kg
+                </div>
+                <p className="text-xs text-[#52635C] dark:text-[#94A39E] mt-0.5">
+                  Digital platform scale accuracy
+                </p>
+              </div>
+              <div className="p-4 rounded-xl bg-[#F7FAF8] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630]">
+                <div className="font-data text-lg font-bold text-[#1E293B] dark:text-[#F1F5F3] tabular-nums">
+                  0.0 kg
+                </div>
+                <p className="text-xs text-[#52635C] dark:text-[#94A39E] mt-0.5">
+                  Hidden carton or moisture cuts
+                </p>
+              </div>
+              <div className="p-4 rounded-xl bg-[#F7FAF8] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630]">
+                <div className="font-data text-lg font-bold text-[#D97706] dark:text-[#FBBF24] tabular-nums">
+                  Instant UPI
+                </div>
+                <p className="text-xs text-[#52635C] dark:text-[#94A39E] mt-0.5">
+                  Direct payout with UTR receipt
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. INSIDE THE APP — LIVE INTERACTIVE WORKFLOW PREVIEW */}
+      <section className="py-16 sm:py-24 px-4 sm:px-6 lg:px-8 bg-[#F7FAF8] dark:bg-[#0F1714] border-t border-[#E2E8E5] dark:border-[#263630]">
+        <div className="max-w-6xl mx-auto space-y-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="space-y-2 max-w-2xl">
+              <p className="text-xs font-semibold uppercase tracking-widest text-[#1B4332] dark:text-[#40916C]">
+                Inside the App
+              </p>
+              <h2
+                className="font-display font-bold tracking-tight text-[#1E293B] dark:text-[#F1F5F3]"
+                style={{ fontSize: 'clamp(1.8rem, 3.2vw, 2.65rem)', textWrap: 'balance' }}
+              >
+                Built for calm, transparent doorstep pickups.
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#EEF4F0] dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] self-start md:self-auto overflow-x-auto max-w-full">
+              {APP_PREVIEW_TABS.map((tab) => {
+                const active = activePreviewId === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActivePreviewId(tab.id)}
+                    className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-white dark:bg-[#0F1714] text-[#1B4332] dark:text-[#40916C] shadow-xs'
+                        : 'text-[#52635C] dark:text-[#94A39E] hover:text-[#1E293B] dark:hover:text-[#F1F5F3]'
+                    }`}
+                  >
+                    {tab.tabLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center rounded-2xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] p-6 sm:p-8">
+            {/* Live Interactive UI Screen Preview Card */}
+            <div className="lg:col-span-6">
               <AnimatePresence mode="wait">
                 <motion.div
-                  key={currentStory.id}
-                  initial={staticMode ? { opacity: 0 } : { opacity: 0, y: 16 }}
+                  key={activePreviewId}
+                  initial={staticMode ? { opacity: 0 } : { opacity: 0, y: 10 }}
                   animate={staticMode ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                  exit={staticMode ? { opacity: 0 } : { opacity: 0, y: -16 }}
-                  transition={{ duration: staticMode ? 0.15 : 0.35, ease: 'easeInOut' }}
-                  className="space-y-5"
+                  exit={staticMode ? { opacity: 0 } : { opacity: 0, y: -10 }}
+                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                  className="rounded-2xl bg-[#F7FAF8] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630] p-5 space-y-4"
                 >
-                  <p className="font-display text-xl sm:text-2xl text-[#1E293B] dark:text-[#F1F5F3] leading-relaxed">
-                    “{currentStory.quote}”
-                  </p>
-                  <div className="pt-4 border-t border-[#E2E8E5] dark:border-[#263630]">
-                    <div className="font-semibold text-[#1E293B] dark:text-[#F1F5F3]">
-                      {currentStory.name}
-                    </div>
-                    <div className="text-sm text-[#52635C] dark:text-[#94A39E]">
-                      {currentStory.role}
-                    </div>
-                  </div>
+                  {activePreviewId === 'book' && (
+                    <>
+                      <div className="flex items-center justify-between border-b border-[#E2E8E5] dark:border-[#263630] pb-3">
+                        <span className="text-xs font-semibold text-[#1B4332] dark:text-[#40916C]">
+                          Step 1 of 3 · Select Household Scrap
+                        </span>
+                        <span className="font-data text-xs text-[#52635C] dark:text-[#94A39E]">
+                          {currentCity.name}
+                        </span>
+                      </div>
+                      <div className="space-y-2.5">
+                        <div className="p-3 rounded-xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] flex items-center justify-between text-xs">
+                          <div>
+                            <p className="font-semibold text-[#1E293B] dark:text-[#F1F5F3]">
+                              Old Newspaper (Raddi)
+                            </p>
+                            <p className="font-data text-[#52635C] dark:text-[#94A39E]">
+                              14 kg × ₹15.5/kg
+                            </p>
+                          </div>
+                          <span className="font-data font-bold text-[#1E293B] dark:text-[#F1F5F3] tabular-nums">
+                            ₹217
+                          </span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] flex items-center justify-between text-xs">
+                          <div>
+                            <p className="font-semibold text-[#1E293B] dark:text-[#F1F5F3]">
+                              Cardboard Boxes (Gatta)
+                            </p>
+                            <p className="font-data text-[#52635C] dark:text-[#94A39E]">
+                              10 kg × ₹11.5/kg
+                            </p>
+                          </div>
+                          <span className="font-data font-bold text-[#1E293B] dark:text-[#F1F5F3] tabular-nums">
+                            ₹115
+                          </span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] flex items-center justify-between text-xs">
+                          <div>
+                            <p className="font-semibold text-[#1E293B] dark:text-[#F1F5F3]">
+                              Copper &amp; Brass Mix
+                            </p>
+                            <p className="font-data text-[#52635C] dark:text-[#94A39E]">
+                              1 kg × ₹520/kg
+                            </p>
+                          </div>
+                          <span className="font-data font-bold text-[#1E293B] dark:text-[#F1F5F3] tabular-nums">
+                            ₹520
+                          </span>
+                        </div>
+                      </div>
+                      <div className="pt-2 border-t border-[#E2E8E5] dark:border-[#263630] flex items-center justify-between text-xs">
+                        <span className="text-[#52635C] dark:text-[#94A39E]">
+                          Pickup Fee: Free (₹500+ order)
+                        </span>
+                        <span className="font-data font-bold text-base text-[#D97706] dark:text-[#FBBF24] tabular-nums">
+                          Est. ₹852
+                        </span>
+                      </div>
+                    </>
+                  )}
+
+                  {activePreviewId === 'rates' && (
+                    <>
+                      <div className="flex items-center justify-between border-b border-[#E2E8E5] dark:border-[#263630] pb-3">
+                        <span className="text-xs font-semibold text-[#1B4332] dark:text-[#40916C]">
+                          Daily Household Rate Card
+                        </span>
+                        <span className="font-data text-xs text-[#52635C] dark:text-[#94A39E]">
+                          {currentCity.name} Mandi Index
+                        </span>
+                      </div>
+                      <div className="divide-y divide-[#E2E8E5] dark:divide-[#263630] text-xs">
+                        {SCRAP_ITEMS.slice(0, 5).map((item) => (
+                          <div
+                            key={item.id}
+                            className="py-2.5 flex items-center justify-between gap-2"
+                          >
+                            <span className="font-medium text-[#1E293B] dark:text-[#F1F5F3] truncate">
+                              {item.name}
+                            </span>
+                            <span className="font-data font-bold text-[#1B4332] dark:text-[#40916C] shrink-0 tabular-nums">
+                              ₹{(item.ratePerKg * currentCity.baseIndex).toFixed(1)}/{item.unit}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+
+                  {activePreviewId === 'weighing' && (
+                    <>
+                      <div className="flex items-center justify-between border-b border-[#E2E8E5] dark:border-[#263630] pb-3">
+                        <span className="text-xs font-semibold text-[#1B4332] dark:text-[#40916C] flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4" />
+                          <span>Live Digital Scale Sync</span>
+                        </span>
+                        <span className="font-data text-xs text-[#16A34A] dark:text-[#4ADE80] font-semibold">
+                          0.0 kg Deduction
+                        </span>
+                      </div>
+                      <div className="p-4 rounded-xl bg-[#1B4332] dark:bg-[#14201C] text-white flex items-center justify-between">
+                        <div>
+                          <span className="text-[11px] text-white/75 block">
+                            Verified Scale Weight
+                          </span>
+                          <span className="font-data text-2xl sm:text-3xl font-bold tabular-nums">
+                            12.45 kg
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[11px] text-white/75 block">
+                            Instant UPI Settlement
+                          </span>
+                          <span className="font-data text-xl font-bold text-[#FBBF24] tabular-nums">
+                            ₹380.25
+                          </span>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3 text-xs">
+                        <div className="p-3 rounded-xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-[#16A34A] dark:text-[#4ADE80] shrink-0" />
+                          <span className="font-medium text-[#1E293B] dark:text-[#F1F5F3]">
+                            Photo Proof Attached
+                          </span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-white dark:bg-[#182420] border border-[#E2E8E5] dark:border-[#263630] flex items-center gap-2">
+                          <Zap className="w-4 h-4 text-[#D97706] dark:text-[#FBBF24] shrink-0" />
+                          <span className="font-medium text-[#1E293B] dark:text-[#F1F5F3]">
+                            UTR Receipt Issued
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </motion.div>
               </AnimatePresence>
+            </div>
 
-              <div className="flex items-center gap-3 pt-2">
+            {/* Right: Description & Action */}
+            <div className="lg:col-span-6 space-y-5">
+              <span className="font-data text-xs font-semibold uppercase tracking-wider text-[#1B4332] dark:text-[#40916C] block">
+                {currentPreviewTab.tabLabel}
+              </span>
+              <h3 className="font-display text-2xl sm:text-3xl font-bold text-[#1E293B] dark:text-[#F1F5F3] leading-snug">
+                {currentPreviewTab.title}
+              </h3>
+              <p className="text-sm sm:text-base text-[#52635C] dark:text-[#94A39E] leading-relaxed">
+                {currentPreviewTab.summary}
+              </p>
+              <div className="pt-2">
                 <button
                   type="button"
-                  aria-label="Previous testimonial"
-                  onClick={() =>
-                    setActiveTestimonial(
-                      (i) => (i - 1 + RESIDENT_TESTIMONIALS.length) % RESIDENT_TESTIMONIALS.length
-                    )
-                  }
-                  className="min-h-[44px] min-w-[44px] rounded-xl border border-[#E2E8E5] dark:border-[#263630] hover:bg-[#F7FAF8] dark:hover:bg-[#0F1714] text-[#1E293B] dark:text-[#F1F5F3] flex items-center justify-center transition-colors cursor-pointer"
+                  onClick={() => onNavigate(currentPreviewTab.action)}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#143326] dark:bg-[#40916C] dark:hover:bg-[#52B788] text-white dark:text-[#0F1714] font-semibold text-sm inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
                 >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Next testimonial"
-                  onClick={() =>
-                    setActiveTestimonial((i) => (i + 1) % RESIDENT_TESTIMONIALS.length)
-                  }
-                  className="min-h-[44px] min-w-[44px] rounded-xl border border-[#E2E8E5] dark:border-[#263630] hover:bg-[#F7FAF8] dark:hover:bg-[#0F1714] text-[#1E293B] dark:text-[#F1F5F3] flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
+                  <span>{currentPreviewTab.ctaLabel}</span>
+                  <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
             </div>
@@ -1583,15 +963,15 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
         </div>
       </section>
 
-      {/* 11. FAQ & FINAL CALL TO ACTION */}
-      <div className="bg-[#F7FAF8] dark:bg-[#0F1714] py-16 sm:py-24 px-4 sm:px-6 lg:px-8 border-t border-[#E2E8E5] dark:border-[#263630]">
+      {/* 7. FAQ & FINAL CALL TO ACTION */}
+      <div className="bg-white dark:bg-[#182420] py-16 sm:py-24 px-4 sm:px-6 lg:px-8 border-t border-[#E2E8E5] dark:border-[#263630]">
         <div className="max-w-7xl mx-auto">
           <PageFaqAndCta
             faqId="faq"
             faqs={[
               {
                 q: 'Is there any doorstep pickup fee?',
-                a: `Doorstep pickup starts at ₹${ECONOMICS_CONFIG.hardMinBookingValueInr}. Orders of ₹${ECONOMICS_CONFIG.minPickupValueInr}+ (or ₹${ECONOMICS_CONFIG.subscriberMinFreePickupValueInr}+ for Priority Pass members) have zero pickup fee; smaller orders carry a ₹${ECONOMICS_CONFIG.smallPickupFeeInr} fee (₹${ECONOMICS_CONFIG.subscriberSmallPickupFeeInr} for members).`,
+                a: `Doorstep pickup starts at ₹${ECONOMICS_CONFIG.hardMinBookingValueInr}. Orders of ₹${ECONOMICS_CONFIG.minPickupValueInr}+ have zero pickup fee; smaller orders between ₹${ECONOMICS_CONFIG.hardMinBookingValueInr} and ₹${ECONOMICS_CONFIG.minPickupValueInr - 1} carry a ₹${ECONOMICS_CONFIG.smallPickupFeeInr} convenience fee.`,
               },
               {
                 q: 'How is my scrap weighed?',
@@ -1599,17 +979,17 @@ export const MinimalistHomepage: React.FC<MinimalistHomepageProps> = ({
               },
               {
                 q: 'How fast do I receive my money?',
-                a: 'Right after weighing is signed off, cash is transferred straight to your UPI app (GPay, PhonePe, Paytm, or BHIM) in seconds.',
+                a: 'Right after weighing is confirmed, cash is transferred straight to your UPI app (GPay, PhonePe, Paytm, or BHIM) in seconds.',
               },
               {
                 q: 'What does "mandi rate" mean?',
-                a: 'A mandi is the city’s local wholesale recycling market. We link household prices to daily mandi rates so there is no guesswork or haggling.',
+                a: 'A mandi is the city’s local wholesale recycling market. We index household prices to daily mandi rates so there is no guesswork or haggling.',
               },
             ]}
             cta={{
               kicker: 'Scheduled Doorstep Service',
-              title: 'Ready to turn household clutter into instant cash?',
-              copy: 'Pick your items in three simple steps and get your pickup PIN right away.',
+              title: 'Ready to clear your home clutter for instant cash?',
+              copy: 'Select your items in three quick steps and get your doorstep pickup PIN immediately.',
               buttonLabel: activeBooking ? 'Track active pickup' : 'Book a pickup',
               onAction: () => onNavigate(activeBooking ? 'collector' : 'home'),
             }}

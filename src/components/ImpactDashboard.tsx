@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { FileText, Award, ArrowRight, CheckCircle2, Target, FileDown, Lock } from 'lucide-react';
+import { FileText, Award, ArrowRight, CheckCircle2, Target, FileDown } from 'lucide-react';
 import { Booking, ImpactStats, RewardsWalletState, UserProfile } from '../types';
 import { PAST_PICKUPS, INITIAL_REWARDS_WALLET } from '../data/mockData';
 import { downloadMonthlyImpactReportPdf } from '../lib/pdfReports';
@@ -56,11 +56,6 @@ export const ImpactDashboard: React.FC<ImpactDashboardProps> = ({
   const { isLiteMode } = useLiteMode();
   const prefersReduced = useReducedMotion();
   const staticMode = Boolean(isLiteMode || prefersReduced);
-  const hasActiveSubscription = Boolean(
-    currentUser?.subscriptionActive &&
-      currentUser?.subscriptionPlan &&
-      currentUser.subscriptionPlan !== 'none'
-  );
 
   const [timeframe, setTimeframe] = useState<'all' | 'year' | 'month'>('all');
   const mult = timeframe === 'month' ? 0.25 : timeframe === 'year' ? 0.75 : 1.0;
@@ -151,7 +146,7 @@ export const ImpactDashboard: React.FC<ImpactDashboardProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (hasActiveSubscription && currentUser) {
+                if (currentUser) {
                   downloadMonthlyImpactReportPdf({
                     user: currentUser,
                     userBookings,
@@ -163,17 +158,8 @@ export const ImpactDashboard: React.FC<ImpactDashboardProps> = ({
               }}
               className={SURFACE.outlineCta}
             >
-              {hasActiveSubscription ? (
-                <>
-                  <FileDown className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
-                  <span>Monthly PDF</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="w-4 h-4 text-[#52635C] dark:text-[#94A39E]" />
-                  <span>Monthly PDF (Priority)</span>
-                </>
-              )}
+              <FileDown className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
+              <span>Monthly PDF</span>
             </button>
           </>
         }

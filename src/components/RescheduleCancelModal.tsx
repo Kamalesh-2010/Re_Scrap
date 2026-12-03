@@ -1,11 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, Calendar, Clock, AlertTriangle, RefreshCw, XCircle, Crown, Lock } from 'lucide-react';
+import { X, Calendar, Clock, AlertTriangle, RefreshCw, XCircle } from 'lucide-react';
 import { Booking } from '../types';
 import {
   getUpcomingCollectionDates,
   isValidWeekdayName,
-  PRIORITY_MORNING_SLOTS,
-  isPrioritySlot,
   STANDARD_SOCIETY_SLOTS,
 } from '../config/economicsConfig';
 
@@ -14,7 +12,6 @@ interface RescheduleCancelModalProps {
   onClose: () => void;
   booking: Booking | null;
   mode: 'reschedule' | 'cancel';
-  hasActiveSubscription?: boolean;
   onReschedule: (newDate: string, newSlot: string) => void;
   onCancel: (reason: string) => void;
 }
@@ -24,7 +21,6 @@ export const RescheduleCancelModal: React.FC<RescheduleCancelModalProps> = ({
   onClose,
   booking,
   mode: initialMode,
-  hasActiveSubscription = false,
   onReschedule,
   onCancel,
 }) => {
@@ -48,16 +44,12 @@ export const RescheduleCancelModal: React.FC<RescheduleCancelModalProps> = ({
     if (weeklyDayOptions.length > 0) {
       setSelectedDate(weeklyDayOptions[0]);
     }
-    if (!hasActiveSubscription && isPrioritySlot(selectedSlot)) {
-      setSelectedSlot(STANDARD_SOCIETY_SLOTS[0]);
-    }
-  }, [initialMode, isOpen, weeklyDayOptions, hasActiveSubscription, selectedSlot]);
+  }, [initialMode, isOpen, weeklyDayOptions]);
 
   if (!isOpen || !booking) return null;
 
   const handleRescheduleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!hasActiveSubscription && isPrioritySlot(selectedSlot)) return;
     setIsProcessing(true);
     setTimeout(() => {
       setIsProcessing(false);
@@ -166,37 +158,6 @@ export const RescheduleCancelModal: React.FC<RescheduleCancelModalProps> = ({
                   2-Hour Window
                 </label>
                 <div className="grid grid-cols-2 gap-2 text-xs">
-                  {PRIORITY_MORNING_SLOTS.map((slot) => (
-                    <button
-                      key={slot}
-                      type="button"
-                      disabled={!hasActiveSubscription}
-                      onClick={() => {
-                        if (!hasActiveSubscription) return;
-                        setSelectedSlot(slot);
-                      }}
-                      className={`col-span-2 p-2.5 rounded-xl border text-left font-medium flex items-center justify-between gap-2 ${
-                        !hasActiveSubscription
-                          ? 'border-[#E2E8E5] dark:border-[#263630] bg-[#F7FAF8] dark:bg-[#0F1714] text-[#94A39E] opacity-70 cursor-not-allowed'
-                          : selectedSlot === slot
-                          ? 'border-[#D97706] dark:border-[#FBBF24] bg-[#FEF3C7]/60 dark:bg-[#262014] cursor-pointer'
-                          : 'border-[#D97706]/35 dark:border-[#FBBF24]/35 bg-[#F7FAF8] dark:bg-[#0F1714] cursor-pointer'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        {hasActiveSubscription ? (
-                          <Crown className="h-3.5 w-3.5 text-[#D97706] dark:text-[#FBBF24] shrink-0" />
-                        ) : (
-                          <Lock className="h-3.5 w-3.5 shrink-0" />
-                        )}
-                        <span className="text-[11px]">{slot}</span>
-                      </span>
-                      <span className="text-[10px] font-bold uppercase tracking-wider">
-                        {hasActiveSubscription ? 'Priority' : 'Subscribers only'}
-                      </span>
-                    </button>
-                  ))}
-
                   {STANDARD_SOCIETY_SLOTS.map((slot) => (
                     <button
                       key={slot}

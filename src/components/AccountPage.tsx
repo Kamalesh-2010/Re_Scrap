@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   User,
   LogIn,
@@ -13,22 +13,13 @@ import {
   Wrench,
   ArrowRight,
   CheckCircle2,
-  Crown,
-  Check,
   FileDown,
-  Lock,
 } from 'lucide-react';
-import { PageHero, StoryChapter } from '../design-system/PageStory';
 import { SURFACE } from '../design-system/tokens';
 import { useLiteMode } from '../context/LiteModeContext';
 import { soundFx } from '../services/soundFx';
 import { Booking, CityProfile, ImpactStats, PortalRole, UserProfile } from '../types';
-import {
-  ECONOMICS_CONFIG,
-  SUBSCRIPTION_PLANS,
-  calculateSubscriptionRenewalDate,
-} from '../config/economicsConfig';
-import { auth, updateUserSubscriptionInFirestore } from '../lib/firebase';
+import { auth } from '../lib/firebase';
 import {
   computeMonthlyImpactSummary,
   downloadMonthlyImpactReportPdf,
@@ -45,11 +36,6 @@ interface AccountPageProps {
   impactStats?: ImpactStats;
   isUnverifiedEmail?: boolean;
   onOpenVerifyEmail?: () => void;
-  onSubscriptionUpdated?: (
-    plan: 'none' | 'priority_49' | 'gold_99',
-    active: boolean,
-    renewsAt: string
-  ) => void;
   onToggleTheme: () => void;
   onOpenAuth: () => void;
   onOpenProfile: () => void;
@@ -69,7 +55,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   impactStats,
   isUnverifiedEmail = false,
   onOpenVerifyEmail,
-  onSubscriptionUpdated,
   onToggleTheme,
   onOpenAuth,
   onOpenProfile,
@@ -80,116 +65,26 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 }) => {
   const { isLiteMode, autoDetectedSlow, toggleLiteMode } = useLiteMode();
   const [isMuted, setIsMuted] = useState(() => soundFx.getMuted());
-  const [activePlan, setActivePlan] = useState<'none' | 'priority_49' | 'gold_99'>(
-    currentUser?.subscriptionActive && currentUser?.subscriptionPlan
-      ? currentUser.subscriptionPlan
-      : 'none'
-  );
-  const [renewsAt, setRenewsAt] = useState<string>(currentUser?.subscriptionRenewsAt || '');
-  const [isSavingSub, setIsSavingSub] = useState(false);
-  const [subFeedback, setSubFeedback] = useState<string | null>(null);
-  const [subError, setSubError] = useState<string | null>(null);
+  const [pdfFeedback, setPdfFeedback] = useState<string | null>(null);
 
-  useEffect(() => {
-    const nextPlan =
-      currentUser?.subscriptionActive && currentUser?.subscriptionPlan
-        ? currentUser.subscriptionPlan
-        : 'none';
-    setActivePlan(nextPlan);
-    setRenewsAt(currentUser?.subscriptionRenewsAt || '');
-  }, [
-    currentUser?.subscriptionPlan,
-    currentUser?.subscriptionActive,
-    currentUser?.subscriptionRenewsAt,
-  ]);
-
-  const isSubscriberActive = Boolean(activePlan !== 'none' && currentUser?.subscriptionActive);
   const monthlySummary = useMemo(
     () => computeMonthlyImpactSummary(userBookings),
     [userBookings]
   );
 
-  const handleActivatePlan = async (plan: (typeof SUBSCRIPTION_PLANS)[number]) => {
-    soundFx.playClick();
-    setSubError(null);
-
-    // Require signed-in Firebase account so users/{uid}.subscriptionActive persists reliably
-    if (!auth.currentUser || !currentUser?.id) {
-      setSubError('Please sign in first to activate and save your Priority Membership.');
+  const handleDownloadMonthlyPdf = () => {
+    if (!currentUser) {
       onOpenAuth();
       return;
     }
-
-    setIsSavingSub(true);
-    try {
-      const saved = await updateUserSubscriptionInFirestore(
-        auth.currentUser.uid,
-        plan.id,
-        true
-      );
-      setActivePlan(saved.subscriptionPlan);
-      setRenewsAt(saved.subscriptionRenewsAt);
-      onSubscriptionUpdated?.(
-        saved.subscriptionPlan,
-        saved.subscriptionActive,
-        saved.subscriptionRenewsAt
-      );
-      setSubFeedback(
-        `Active (Demo payment): ${plan.name} (₹${plan.monthlyFeeInr}/mo). Renews on ${saved.subscriptionRenewsAt}.`
-      );
-      soundFx.playPayoutSuccess();
-    } catch (e) {
-      console.warn('Subscription activation failed:', e);
-      const fallbackRenew = calculateSubscriptionRenewalDate();
-      setSubError(
-        `Could not save subscription to Firestore right now. Please publish firestore.rules or try again. (Next renewal would be ${fallbackRenew})`
-      );
-    } finally {
-      setIsSavingSub(false);
-    }
-  };
-
-  const handleCancelPlan = async () => {
-    soundFx.playClick();
-    setSubError(null);
-    if (!auth.currentUser) {
-      setActivePlan('none');
-      setRenewsAt('');
-      onSubscriptionUpdated?.('none', false, '');
-      setSubFeedback('Subscription cancelled.');
-      return;
-    }
-
-    setIsSavingSub(true);
-    try {
-      await updateUserSubscriptionInFirestore(auth.currentUser.uid, 'none', false);
-      setActivePlan('none');
-      setRenewsAt('');
-      onSubscriptionUpdated?.('none', false, '');
-      setSubFeedback('Subscription cancelled. You can reactivate anytime.');
-    } catch (e) {
-      console.warn('Subscription cancel failed:', e);
-      setSubError('Could not cancel subscription in Firestore right now. Please try again.');
-    } finally {
-      setIsSavingSub(false);
-    }
-  };
-
-  const handleDownloadMonthlyPdf = () => {
-    if (!isSubscriberActive || !currentUser) return;
     soundFx.playClick();
     downloadMonthlyImpactReportPdf({
-      user: {
-        ...currentUser,
-        subscriptionPlan: activePlan,
-        subscriptionActive: true,
-        subscriptionRenewsAt: renewsAt || calculateSubscriptionRenewalDate(),
-      },
+      user: currentUser,
       userBookings,
       fallbackStats: impactStats,
       cityName: currentCity.name,
     });
-    setSubFeedback(
+    setPdfFeedback(
       `Downloaded ${monthlySummary.monthLabel} Monthly Impact Report PDF (${monthlySummary.kgRecycled} kg · ${monthlySummary.co2SavedKg} kg CO₂ · ₹${monthlySummary.moneyEarnedInr}).`
     );
   };
@@ -222,7 +117,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             Account &amp; Settings
           </h1>
           <p className="text-sm sm:text-base text-[#52635C] dark:text-[#94A39E]">
-            Manage your sign-in, saved UPI ID, city, Priority Membership, and low-data Lite mode.
+            Manage your sign-in, saved UPI ID, city, monthly PDF report, and low-data Lite mode.
           </p>
         </div>
 
@@ -461,117 +356,22 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         </div>
       </div>
 
-      {/* Priority Membership + Monthly Impact PDF */}
-      <div className={`${SURFACE.card} p-6 space-y-6`}>
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-[#D97706] dark:text-[#FBBF24]">
-              <Crown className="w-4 h-4" />
-              <span>Priority Membership · Demo payment</span>
-            </div>
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-              {isSubscriberActive
-                ? `Active: ${SUBSCRIPTION_PLANS.find((p) => p.id === activePlan)?.name || activePlan}${renewsAt ? ` · Renews ${renewsAt}` : ''}`
-                : 'Early morning slots & monthly impact PDF'}
-            </h2>
-            <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E]">
-              Optional monthly plans lower your free-pickup threshold to ₹{ECONOMICS_CONFIG.subscriberMinFreePickupValueInr} (with ₹{ECONOMICS_CONFIG.smallPickupFeeInr - ECONOMICS_CONFIG.subscriberSmallPickupFeeInr} off small-order fees), unlock 7–9 AM early slots, and generate downloadable monthly PDF impact reports. Checkout uses simulated Demo payment.
-            </p>
-          </div>
-          {isSubscriberActive && (
-            <button
-              type="button"
-              id="btn-cancel-membership"
-              disabled={isSavingSub}
-              onClick={() => void handleCancelPlan()}
-              className="min-h-[44px] px-3 text-sm font-semibold text-[#DC2626] dark:text-[#F87171] hover:underline cursor-pointer disabled:opacity-50"
-            >
-              Cancel Membership
-            </button>
-          )}
-        </div>
-
-        {subFeedback && (
+      {/* Monthly Impact PDF Report (Free for all households) */}
+      <div className={`${SURFACE.card} p-6 space-y-4`}>
+        {pdfFeedback && (
           <div className="p-4 rounded-xl bg-[#EEF4F0] dark:bg-[#14201C] border border-[#1B4332]/25 text-sm font-semibold text-[#1B4332] dark:text-[#95D5B2] flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{subFeedback}</span>
+            <span>{pdfFeedback}</span>
           </div>
         )}
 
-        {subError && (
-          <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-sm font-medium text-[#DC2626] dark:text-[#F87171]">
-            {subError}
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {SUBSCRIPTION_PLANS.map((plan) => {
-            const isSelected = isSubscriberActive && activePlan === plan.id;
-            return (
-              <div
-                key={plan.id}
-                className={`p-5 rounded-2xl border transition-colors flex flex-col justify-between gap-5 ${
-                  isSelected
-                    ? 'bg-amber-50/60 dark:bg-[#1D2B24] border-[#F59E0B] dark:border-[#FBBF24]'
-                    : 'bg-[#F7FAF8] dark:bg-[#0F1714] border-[#E2E8E5] dark:border-[#263630]'
-                }`}
-              >
-                <div className="space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-[#D97706] dark:text-[#FBBF24]">
-                      {plan.badge}
-                    </span>
-                    <div className="font-data font-bold text-xl text-[#1E293B] dark:text-[#F1F5F3]">
-                      ₹{plan.monthlyFeeInr}
-                      <span className="text-xs font-normal text-[#52635C] dark:text-[#94A39E]">/mo</span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h3 className="font-display text-lg font-bold text-[#1E293B] dark:text-[#F1F5F3]">
-                      {plan.name}
-                    </h3>
-                    <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E] mt-1">
-                      {plan.tagline}
-                    </p>
-                  </div>
-
-                  <ul className="space-y-2 text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E]">
-                    {plan.features.map((feat, i) => (
-                      <li key={i} className="flex items-start gap-2">
-                        <Check className="w-4 h-4 text-[#1B4332] dark:text-[#40916C] shrink-0 mt-0.5" />
-                        <span>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <button
-                  type="button"
-                  id={`btn-plan-${plan.id}`}
-                  disabled={isSavingSub || isSelected}
-                  onClick={() => void handleActivatePlan(plan)}
-                  className={`${isSelected ? SURFACE.secondaryCta : SURFACE.primaryCta} w-full disabled:opacity-75`}
-                >
-                  {isSelected
-                    ? `Current Plan (Renews ${renewsAt || calculateSubscriptionRenewalDate()})`
-                    : isSavingSub
-                    ? 'Saving Plan...'
-                    : `Activate for ₹${plan.monthlyFeeInr}/mo (Demo payment)`}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Subscriber-Only Downloadable Monthly Impact Report PDF */}
-        <div className="p-5 rounded-2xl bg-[#F7FAF8] dark:bg-[#0F1714] border border-[#E2E8E5] dark:border-[#263630] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <FileDown className="w-4 h-4 text-[#1B4332] dark:text-[#40916C]" />
-              <h3 className="text-sm sm:text-base font-bold text-[#1E293B] dark:text-[#F1F5F3]">
+              <h2 className="font-display text-lg sm:text-xl font-bold text-[#1E293B] dark:text-[#F1F5F3]">
                 Monthly Impact Report (PDF) — {monthlySummary.monthLabel}
-              </h3>
+              </h2>
             </div>
             <p className="text-xs sm:text-sm text-[#52635C] dark:text-[#94A39E]">
               {monthlySummary.isRealMonthlyData
@@ -582,23 +382,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           <button
             type="button"
             id="btn-download-monthly-impact-pdf"
-            disabled={!isSubscriberActive}
             onClick={handleDownloadMonthlyPdf}
-            className={`${
-              isSubscriberActive ? SURFACE.primaryCta : SURFACE.outlineCta
-            } shrink-0 disabled:opacity-60 disabled:cursor-not-allowed`}
+            className={`${SURFACE.primaryCta} shrink-0`}
           >
-            {isSubscriberActive ? (
-              <>
-                <FileDown className="w-4 h-4" />
-                <span>Download Monthly PDF</span>
-              </>
-            ) : (
-              <>
-                <Lock className="w-4 h-4" />
-                <span>Subscribers Only</span>
-              </>
-            )}
+            <FileDown className="w-4 h-4" />
+            <span>{currentUser ? 'Download Monthly PDF' : 'Sign in for PDF'}</span>
           </button>
         </div>
       </div>
